@@ -34,7 +34,8 @@
     "owner": "owner-01",
     "expiresAt": 50,
     "numSignatures": 1,
-    "eventId": "authorization-event-01"
+    "eventId": "authorization-event-01",
+    "grant": "credentials/authorize"
   },
   "baseSelection": {
     "providerIdentity": "provider-instance-01",
@@ -1571,6 +1572,159 @@
     {
       "id": "approval-malformed-locations-declines",
       "authorizationPatch": {"hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "type": "https://cloudsignatureconsortium.org/2025/credential", "locations": "https://sign.example/csc/v2"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "approval-with-second-credential-entry-declines",
+      "authorizationPatch": {"type": "https://cloudsignatureconsortium.org/2025/credential", "hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "otherDetails": [{"type": "https://cloudsignatureconsortium.org/2025/credential", "credentialID": "credential-01", "numSignatures": 1, "documentDigests": [{"hash": "NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="}], "hashAlgorithmOID": "2.16.840.1.101.3.4.2.1"}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "approval-with-repeated-credential-entry-declines",
+      "authorizationPatch": {"type": "https://cloudsignatureconsortium.org/2025/credential", "hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "otherDetails": [{"type": "credential", "credentialID": "credential-01", "numSignatures": 1, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "hashAlgorithmOID": "2.16.840.1.101.3.4.2.1"}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "approval-with-unrelated-detail-entry-reserves",
+      "authorizationPatch": {"type": "https://cloudsignatureconsortium.org/2025/credential", "hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "otherDetails": [{"type": "https://other.example/api/read", "locations": ["https://other.example/api"]}]},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "approval-with-malformed-detail-entry-declines",
+      "authorizationPatch": {"type": "https://cloudsignatureconsortium.org/2025/credential", "hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "otherDetails": [{"locations": ["https://other.example/api"]}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "validity-above-declared-maximum-declines",
+      "capabilityPatch": {"maxValidityPeriod": 30000},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "validity-at-declared-maximum-reserves",
+      "capabilityPatch": {"maxValidityPeriod": 60000},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "omitted-validity-default-within-maximum-reserves",
+      "omitValidityPeriod": true,
+      "capabilityPatch": {"defaultValidityPeriod": 20000, "maxValidityPeriod": 30000},
+      "steps": [
+        {"action": "submit", "expect": "reserved"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "omitted-validity-default-above-maximum-declines",
+      "omitValidityPeriod": true,
+      "capabilityPatch": {"defaultValidityPeriod": 40000, "maxValidityPeriod": 30000},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "malformed-declared-maximum-declines",
+      "capabilityPatch": {"maxValidityPeriod": "60000"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "lowered-maximum-keeps-admitted-retention",
+      "capabilityPatch": {"maxValidityPeriod": 60000},
+      "authorizationPatch": {"expiresAt": 120000},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "changeMaxValidityPeriod", "value": 10, "expect": "policy-changed"},
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"},
+        {"action": "complete", "result": "synthetic-signature-01", "authenticated": true, "expect": "completed"},
+        {"action": "advance", "now": 60001, "expect": "time-advanced"},
+        {"action": "lookup", "expect": "completed:synthetic-signature-01"},
+        {"action": "advance", "now": 60002, "expect": "time-advanced"},
+        {"action": "lookup", "expect": "unknown"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "oauth2-credential-scope-grant-reserves",
+      "authorizationPatch": {"grant": "oauth2/authorize:credential"},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "service-token-without-credential-event-declines",
+      "authorizationPatch": {"grant": "access-token:service"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "credential-creation-grant-declines",
+      "authorizationPatch": {"grant": "oauth2/authorize:credential-creation"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "credential-deletion-grant-declines",
+      "authorizationPatch": {"grant": "oauth2/authorize:credential-deletion"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "absent-grant-declines",
+      "authorizationPatch": {"grant": null},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "parameter-form-qualifier-only-declines",
+      "authorizationPatch": {"credentialID": null, "signatureQualifier": "eu_eidas_qes"},
       "steps": [
         {"action": "submit", "expect": "unsupported"},
         {"action": "dispatch", "expect": "invalid-transition"}

@@ -50,6 +50,7 @@ function linkedDigests(authorization) {
   return digests.map(item => item.hash);
 }
 
+const credentialGrants = ['credentials/authorize', 'oauth2/authorize:credential'];
 const approvalTypes = ['https://cloudsignatureconsortium.org/2025/credential', 'credential'];
 
 function validClientId(value) {
@@ -139,12 +140,24 @@ function runCase(corpus, vector) {
       ? capability.defaultValidityPeriod : candidate.validity_period;
     if (!Number.isSafeInteger(effectiveValidityPeriod) ||
         effectiveValidityPeriod <= 0) return 'unsupported';
+    // CSC lets the service policy declare a maximum validity_period; out-of-bounds values are rejected.
+    if (Object.hasOwn(capability, 'maxValidityPeriod') &&
+        (!Number.isSafeInteger(capability.maxValidityPeriod) || capability.maxValidityPeriod <= 0 ||
+         effectiveValidityPeriod > capability.maxValidityPeriod)) return 'unsupported';
     // A CSC authorization event that leaves another signature or an unlinked hash cannot bind one operation ID.
+    // A credential authorization event from credentials/authorize or oauth2/authorize scope credential
+    // (CSC API 8.1.4); creation, deletion or service-token-only grants carry no such event.
+    if (!credentialGrants.includes(authorization.grant)) return 'unsupported';
     if (authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
         linked === null || linked.length !== 1) return 'unsupported';
     // RFC 9396: `type` fixes the object's meaning; `locations` restricts the audience by exact string.
     if (Object.hasOwn(authorization, 'documentDigests')) {
       if (!approvalTypes.includes(authorization.type)) return 'unsupported';
+      // Other entries of the same authorization_details array (RFC 9396 section 2).
+      const others = authorization.otherDetails ?? [];
+      if (!Array.isArray(others) || !others.every(item => item !== null &&
+            typeof item === 'object' && typeof item.type === 'string') ||
+          others.some(item => approvalTypes.includes(item.type))) return 'unsupported';
       if (Object.hasOwn(authorization, 'locations')) {
         if (!Array.isArray(authorization.locations) ||
             !authorization.locations.every(item => typeof item === 'string')) return 'unsupported';
@@ -266,6 +279,9 @@ function runCase(corpus, vector) {
       case 'remap':
         resolvedSelection = {...resolvedSelection, ...copy(step.selectionPatch)};
         return 'selection-changed';
+      case 'changeMaxValidityPeriod':
+        capability.maxValidityPeriod = step.value;
+        return 'policy-changed';
       case 'changeDefaultValidityPeriod':
         capability.defaultValidityPeriod = step.value;
         return 'policy-changed';
