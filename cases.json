@@ -65,7 +65,8 @@
     "service": "https://sign.example/csc/v2",
     "audience": "client.example",
     "authorizationMode": "user-specific",
-    "owner": "owner-01"
+    "owner": "owner-01",
+    "tokenScope": "service"
   },
   "baseCapability": {
     "profile": "sc1",
@@ -1438,6 +1439,78 @@
         {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="], "expect": "renewal-declined"},
         {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="], "expect": "renewed"},
         {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "reserved"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "credential-scope-bearer-submission-declines",
+      "steps": [
+        {"action": "submit", "callerPatch": {"tokenScope": "credential"}, "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"},
+        {"action": "submit", "expect": "reserved"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "absent-token-scope-submission-declines",
+      "steps": [
+        {"action": "submit", "callerPatch": {"tokenScope": null}, "expect": "unsupported"},
+        {"action": "submit", "expect": "reserved"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "credential-scope-bearer-lookup-reveals-nothing",
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"},
+        {"action": "lookup", "callerPatch": {"tokenScope": "credential"}, "expect": "unknown"},
+        {"action": "cancel", "callerPatch": {"tokenScope": "credential"}, "expect": "unknown"},
+        {"action": "submit", "callerPatch": {"tokenScope": "credential"}, "expect": "unsupported"},
+        {"action": "lookup", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "profile-poll-requires-service-scope-token",
+      "wireFixture": true,
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"},
+        {"action": "complete", "result": "synthetic-signature-01", "signatureBytesHex": "01020304", "authenticated": true, "expect": "completed"},
+        {"action": "poll", "requestID": "sc1:AAECAwQFBgcICQoLDA0ODw", "callerPatch": {"tokenScope": "credential"}, "expect": {"httpStatus": 400, "body": {"error": "invalid_request"}}},
+        {"action": "poll", "requestID": "sc1:AAECAwQFBgcICQoLDA0ODw", "expect": {"httpStatus": 200, "body": {"signatures": ["AQIDBA=="]}}, "expectSignatureHex": "01020304"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "renewal-state-survives-restart",
+      "steps": [
+        {"action": "renew", "newRef": "grant-01-renewed", "expiresAt": 120, "expect": "renewed"},
+        {"action": "restart", "expect": "unknown"},
+        {"action": "advance", "now": 60, "expect": "time-advanced"},
+        {"action": "submit", "expect": "unauthorized"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "reserved"},
+        {"action": "restart", "expect": "reserved"},
+        {"action": "renew", "authorizationRef": "grant-01", "newRef": "grant-01-again", "expect": "renewal-declined"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-dtbsr-with-signed-props-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "dtbsr", "signed_props": [{"commitment-type-indication": "1.2.840.113549.1.9.16.6.5"}]}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-dtbsr-with-circumstantial-data-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "circumstantialData": "c2lnbmluZ1RpbWU9MjAyNjExMjk="}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
       ],
       "invocations": 0
     }

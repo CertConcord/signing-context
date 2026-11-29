@@ -44,7 +44,9 @@ function linkedDigests(authorization) {
   if (authorization.hashes != null || !Array.isArray(digests) ||
       !digests.every(item => item !== null && typeof item === 'object' &&
         typeof item.hash === 'string' &&
-        (!Object.hasOwn(item, 'hashType') || item.hashType === 'dtbsr'))) return null;
+        (!Object.hasOwn(item, 'hashType') || item.hashType === 'dtbsr') &&
+        !Object.hasOwn(item, 'signed_props') && !Object.hasOwn(item, 'circumstantialData')))
+    return null;
   return digests.map(item => item.hash);
 }
 
@@ -79,12 +81,12 @@ function runCase(corpus, vector) {
   const serviceInfo = {...copy(corpus.baseServiceInfo), ...copy(vector.serviceInfoPatch ?? {})};
   if (vector.omitAsyncSupport === true) delete serviceInfo.asynchronousOperationMode;
   const capability = {...corpus.baseCapability, ...vector.capabilityPatch};
-  let durable = {record: null, grantUse: [], revoked: false};
+  let durable = {record: null, grantUse: [], revoked: false,
+    issuedSads: [authorization.authorizationRef], currentSad: authorization.authorizationRef,
+    authorizationExpiresAt: authorization.expiresAt};
   let now = 1;
   let invocations = 0;
-  const issuedSads = new Set([authorization.authorizationRef]);
-  let currentSad = authorization.authorizationRef;
-  const eventOf = ref => issuedSads.has(ref) ? authorization.eventId : null;
+  const eventOf = ref => durable.issuedSads.includes(ref) ? authorization.eventId : null;
   const bound = (left, right) => sameBoundFields(left, right, eventOf);
   const linked = linkedDigests(authorization);
   const authorizationView = () => ({...authorization, hashes: linked});
@@ -118,6 +120,7 @@ function runCase(corpus, vector) {
     if (candidate.inputKind !== 'digest' || candidate.operationMode !== 'A' ||
         !Array.isArray(candidate.hashes) || candidate.hashes.length !== 1 ||
         !canonicalBytes(candidate.hashes[0]) || !validClientId(candidate.clientData)) return 'unsupported';
+    if (caller.tokenScope !== 'service') return 'unsupported';
     if (!sameServiceAudience(candidate, caller)) return 'unauthorized';
     if (caller.authorizationMode !== 'user-specific' ||
         typeof caller.owner !== 'string' || caller.owner.length === 0 ||
@@ -137,8 +140,8 @@ function runCase(corpus, vector) {
     // A CSC authorization event that leaves another signature or an unlinked hash cannot bind one operation ID.
     if (authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
         linked === null || linked.length !== 1) return 'unsupported';
-    if (durable.revoked || now > authorization.expiresAt) return 'unauthorized';
-    if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== currentSad ||
+    if (durable.revoked || now > durable.authorizationExpiresAt) return 'unauthorized';
+    if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== durable.currentSad ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
     if (!selectedKeyEvidencePermits(candidate, selectedKeyEvidence, resolvedSelection))
       return 'key-incompatible';
@@ -162,7 +165,7 @@ function runCase(corpus, vector) {
       return {httpStatus: 401, body: {error: 'invalid_token'}};
     const unavailable = {httpStatus: 400, body: {error: 'invalid_request'}};
     if (capability.profile !== 'sc1' || capability.clientLookup !== true ||
-        caller.authorizationMode !== 'user-specific' ||
+        caller.tokenScope !== 'service' || caller.authorizationMode !== 'user-specific' ||
         typeof caller.owner !== 'string' || caller.owner.length === 0 ||
         Object.hasOwn(step, 'userID') ||
         (Object.hasOwn(step, 'clientData') && typeof step.clientData !== 'string') ||
@@ -193,7 +196,7 @@ function runCase(corpus, vector) {
       case 'dispatch':
         if (!record || record.status !== 'reserved') return 'invalid-transition';
         if (durable.revoked) return (record.status = 'authorization-revoked');
-        if (now > authorization.expiresAt) return (record.status = 'authorization-expired');
+        if (now > durable.authorizationExpiresAt) return (record.status = 'authorization-expired');
         if (!supportedSigningTuple(record.request)) return (record.status = 'service-unavailable');
         if (!serviceSupports(record.request)) return (record.status = 'service-unavailable');
         if (credentialStatus !== 'enabled') return (record.status = 'key-unavailable');
@@ -236,6 +239,7 @@ function runCase(corpus, vector) {
       case 'lookup': {
         const caller = callerFor(step);
         if (caller.authenticated !== true) return 'access-denied';
+        if (caller.tokenScope !== 'service') return 'unknown';
         if (!record) return 'unknown';
         if (!sameScope(caller, record.caller)) return 'unknown';
         if ((step.clientData ?? request.clientData) !== record.request.clientData) return 'unknown';
@@ -266,7 +270,7 @@ function runCase(corpus, vector) {
       case 'cancel': {
         const caller = callerFor(step);
         if (caller.authenticated !== true) return 'access-denied';
-        if (!record || !sameScope(caller, record.caller)) return 'unknown';
+        if (caller.tokenScope !== 'service' || !record || !sameScope(caller, record.caller)) return 'unknown';
         return statusOf(record);
       }
       case 'restart':
@@ -275,16 +279,16 @@ function runCase(corpus, vector) {
       case 'revoke': durable.revoked = true; return 'revoked';
       // CSC credentials/extendTransaction: a new SAD for the same event, never a new slot or digest.
       case 'renew': {
-        const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : currentSad;
-        if (presented !== currentSad || durable.revoked || now > authorization.expiresAt ||
+        const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : durable.currentSad;
+        if (presented !== durable.currentSad || durable.revoked || now > durable.authorizationExpiresAt ||
             (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, linked)) ||
-            typeof step.newRef !== 'string' || issuedSads.has(step.newRef)) return 'renewal-declined';
+            typeof step.newRef !== 'string' || durable.issuedSads.includes(step.newRef)) return 'renewal-declined';
         if (Object.hasOwn(step, 'expiresAt')) {
           if (!Number.isSafeInteger(step.expiresAt) || step.expiresAt <= now) return 'renewal-declined';
-          authorization.expiresAt = step.expiresAt;
+          durable.authorizationExpiresAt = step.expiresAt;
         }
-        issuedSads.add(step.newRef);
-        currentSad = step.newRef;
+        durable.issuedSads.push(step.newRef);
+        durable.currentSad = step.newRef;
         return 'renewed';
       }
       case 'advance':
