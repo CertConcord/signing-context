@@ -35,6 +35,19 @@ const sameBoundFields = (left, right, eventOf = ref => ref) => boundFields.every
       : isDeepStrictEqual(left[field], right[field])
 );
 
+// CSC links digests either by `hashes` or by signatureCreationApproval `documentDigests`
+// (CSC Data Model 8.2, 10.1); only a dtbsr digest is the exact signHash input.
+function linkedDigests(authorization) {
+  if (!Object.hasOwn(authorization, 'documentDigests'))
+    return Array.isArray(authorization.hashes) ? authorization.hashes : null;
+  const digests = authorization.documentDigests;
+  if (authorization.hashes != null || !Array.isArray(digests) ||
+      !digests.every(item => item !== null && typeof item === 'object' &&
+        typeof item.hash === 'string' &&
+        (!Object.hasOwn(item, 'hashType') || item.hashType === 'dtbsr'))) return null;
+  return digests.map(item => item.hash);
+}
+
 function validClientId(value) {
   if (typeof value !== 'string' || !/^sc1:[A-Za-z0-9_-]{22}$/.test(value)) return false;
   const encoded = value.slice(4);
@@ -73,6 +86,8 @@ function runCase(corpus, vector) {
   let currentSad = authorization.authorizationRef;
   const eventOf = ref => issuedSads.has(ref) ? authorization.eventId : null;
   const bound = (left, right) => sameBoundFields(left, right, eventOf);
+  const linked = linkedDigests(authorization);
+  const authorizationView = () => ({...authorization, hashes: linked});
 
   function callerFor(step) {
     return {...baseCaller, ...copy(step.callerPatch ?? {})};
@@ -120,10 +135,10 @@ function runCase(corpus, vector) {
     if (!Number.isSafeInteger(effectiveValidityPeriod) ||
         effectiveValidityPeriod <= 0) return 'unsupported';
     // A CSC authorization event that leaves another signature or an unlinked hash cannot bind one operation ID.
-    if (authorization.numSignatures !== 1 || !Array.isArray(authorization.hashes) ||
-        authorization.hashes.length !== 1) return 'unsupported';
+    if (authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
+        linked === null || linked.length !== 1) return 'unsupported';
     if (durable.revoked || now > authorization.expiresAt) return 'unauthorized';
-    if (!bound(candidate, authorization) || candidate.authorizationRef !== currentSad ||
+    if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== currentSad ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
     if (!selectedKeyEvidencePermits(candidate, selectedKeyEvidence, resolvedSelection))
       return 'key-incompatible';
@@ -262,7 +277,7 @@ function runCase(corpus, vector) {
       case 'renew': {
         const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : currentSad;
         if (presented !== currentSad || durable.revoked || now > authorization.expiresAt ||
-            (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, authorization.hashes)) ||
+            (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, linked)) ||
             typeof step.newRef !== 'string' || issuedSads.has(step.newRef)) return 'renewal-declined';
         if (Object.hasOwn(step, 'expiresAt')) {
           if (!Number.isSafeInteger(step.expiresAt) || step.expiresAt <= now) return 'renewal-declined';
