@@ -1,6 +1,6 @@
 {
   "name": "@certconcord/signing-context",
-  "version": "0.1.0-draft.9",
+  "version": "0.1.0-draft.10",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
