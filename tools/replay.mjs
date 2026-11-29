@@ -145,6 +145,11 @@ function runCase(corpus, vector) {
     // RFC 9396: `type` fixes the object's meaning; `locations` restricts the audience by exact string.
     if (Object.hasOwn(authorization, 'documentDigests')) {
       if (!approvalTypes.includes(authorization.type)) return 'unsupported';
+      // Other entries of the same authorization_details array (RFC 9396 section 2).
+      const others = authorization.otherDetails ?? [];
+      if (!Array.isArray(others) || !others.every(item => item !== null &&
+            typeof item === 'object' && typeof item.type === 'string') ||
+          others.some(item => approvalTypes.includes(item.type))) return 'unsupported';
       if (Object.hasOwn(authorization, 'locations')) {
         if (!Array.isArray(authorization.locations) ||
             !authorization.locations.every(item => typeof item === 'string')) return 'unsupported';
