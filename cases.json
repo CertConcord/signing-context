@@ -33,7 +33,8 @@
     "policyEpoch": 7,
     "owner": "owner-01",
     "expiresAt": 50,
-    "numSignatures": 1
+    "numSignatures": 1,
+    "eventId": "authorization-event-01"
   },
   "baseSelection": {
     "providerIdentity": "provider-instance-01",
@@ -1274,6 +1275,78 @@
       "steps": [
         {"action": "submit", "expect": "unsupported"},
         {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "renewed-sad-same-id-retry-returns-original-status",
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="], "expect": "renewed"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "renewed-sad-new-id-finds-event-slot-spent",
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "renew", "newRef": "grant-01-renewed", "expect": "renewed"},
+        {"action": "submit", "requestPatch": {"clientData": "sc1:EBESExQVFhcYGRobHB0eHw", "authorizationRef": "grant-01-renewed"}, "expect": "grant-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "renewal-linking-another-hash-declines",
+      "steps": [
+        {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="], "expect": "renewal-declined"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed", "hashes": ["NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="]}, "expect": "unauthorized"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "unauthorized"},
+        {"action": "submit", "expect": "reserved"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "expired-sad-renewal-declines",
+      "steps": [
+        {"action": "advance", "now": 51, "expect": "time-advanced"},
+        {"action": "renew", "newRef": "grant-01-renewed", "expiresAt": 200, "expect": "renewal-declined"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "unauthorized"},
+        {"action": "submit", "expect": "unauthorized"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "superseded-sad-renewal-declines",
+      "steps": [
+        {"action": "renew", "newRef": "grant-01-renewed", "expect": "renewed"},
+        {"action": "renew", "authorizationRef": "grant-01", "newRef": "grant-01-second", "expect": "renewal-declined"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-second"}, "expect": "unauthorized"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "renewal-before-reservation-reserves-once",
+      "steps": [
+        {"action": "renew", "newRef": "grant-01-renewed", "expiresAt": 120, "expect": "renewed"},
+        {"action": "advance", "now": 60, "expect": "time-advanced"},
+        {"action": "submit", "expect": "unauthorized"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "reserved"},
+        {"action": "submit", "expect": "reserved"},
+        {"action": "submit", "requestPatch": {"clientData": "sc1:EBESExQVFhcYGRobHB0eHw"}, "expect": "unauthorized"},
+        {"action": "submit", "requestPatch": {"clientData": "sc1:EBESExQVFhcYGRobHB0eHw", "authorizationRef": "grant-01-renewed"}, "expect": "grant-spent"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "revoked-authorization-renewal-declines",
+      "steps": [
+        {"action": "revoke", "expect": "revoked"},
+        {"action": "renew", "newRef": "grant-01-renewed", "expect": "renewal-declined"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "unauthorized"}
       ],
       "invocations": 0
     }
