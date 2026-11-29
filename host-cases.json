@@ -1,0 +1,431 @@
+{
+  "format": "synthetic-host-mapping-v1",
+  "baseOperation": {
+    "rpId": "sign.example",
+    "origin": "https://sign.example",
+    "challenge": "op-01",
+    "credentialId": "credential-A",
+    "keyHandle": "key-handle-A",
+    "tbs": "tbs-01",
+    "keyPolicy": {
+      "uv": true
+    }
+  },
+  "baseOutcome": {
+    "assertionVerified": true,
+    "type": "webauthn.get",
+    "rpId": "sign.example",
+    "origin": "https://sign.example",
+    "challenge": "op-01",
+    "credentialId": "credential-A",
+    "authDataSig": "sig-01",
+    "clientSig": "sig-01",
+    "verifiedWith": {
+      "keyHandle": "key-handle-A",
+      "tbs": "tbs-01"
+    },
+    "flags": {
+      "up": true,
+      "uv": true
+    }
+  },
+  "hosts": {
+    "v6": {
+      "kind": "webauthn-sign-v6",
+      "signingKeyRegistered": true,
+      "assertionVerified": true,
+      "signingKeyAttestationVerified": true
+    },
+    "rck": {
+      "kind": "remote-cryptokeys",
+      "usages": [
+        "sign"
+      ],
+      "extractable": false,
+      "keyId": "platform-key-1",
+      "expiresAt": 100
+    }
+  },
+  "cases": [
+    {
+      "id": "v6-raw-signing-admitted",
+      "kind": "claim",
+      "host": "v6",
+      "claim": "raw-signing",
+      "expect": "admitted"
+    },
+    {
+      "id": "v6-ceremony-evidence-admitted",
+      "kind": "claim",
+      "host": "v6",
+      "claim": "ceremony-evidence",
+      "expect": "admitted"
+    },
+    {
+      "id": "v6-attested-key-policy-admitted",
+      "kind": "claim",
+      "host": "v6",
+      "claim": "fixed-key-policy",
+      "expect": "admitted"
+    },
+    {
+      "id": "v6-key-policy-without-attestation-rejected",
+      "kind": "claim",
+      "host": "v6",
+      "hostPatch": {
+        "signingKeyAttestationVerified": false
+      },
+      "claim": "fixed-key-policy",
+      "expect": "rejected"
+    },
+    {
+      "id": "v6-unverified-assertion-ceremony-rejected",
+      "kind": "claim",
+      "host": "v6",
+      "hostPatch": {
+        "assertionVerified": false
+      },
+      "claim": "ceremony-evidence",
+      "expect": "rejected"
+    },
+    {
+      "id": "v6-protected-authorization-rejected",
+      "kind": "claim",
+      "host": "v6",
+      "hostPatch": {
+        "supportedAlgorithms": [
+          {
+            "credential": -7,
+            "previewSign5": -9
+          }
+        ],
+        "rpReceipt": true
+      },
+      "claim": "protected-authorization",
+      "expect": "rejected"
+    },
+    {
+      "id": "v6-same-operation-recovery-rejected",
+      "kind": "claim",
+      "host": "v6",
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "rck-raw-signing-admitted",
+      "kind": "claim",
+      "host": "rck",
+      "claim": "raw-signing",
+      "expect": "admitted"
+    },
+    {
+      "id": "rck-without-sign-usage-raw-rejected",
+      "kind": "claim",
+      "host": "rck",
+      "hostPatch": {
+        "usages": [
+          "decrypt"
+        ]
+      },
+      "claim": "raw-signing",
+      "expect": "rejected"
+    },
+    {
+      "id": "rck-nonextractable-key-policy-rejected",
+      "kind": "claim",
+      "host": "rck",
+      "claim": "fixed-key-policy",
+      "expect": "rejected"
+    },
+    {
+      "id": "rck-ceremony-evidence-rejected",
+      "kind": "claim",
+      "host": "rck",
+      "claim": "ceremony-evidence",
+      "expect": "rejected"
+    },
+    {
+      "id": "rck-self-described-protection-rejected",
+      "kind": "claim",
+      "host": "rck",
+      "hostPatch": {
+        "platformSelfDescription": "protected"
+      },
+      "claim": "protected-authorization",
+      "expect": "rejected"
+    },
+    {
+      "id": "rck-key-id-recovery-rejected",
+      "kind": "claim",
+      "host": "rck",
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "unknown-claim-name",
+      "kind": "claim",
+      "host": "v6",
+      "claim": "trusted-display",
+      "expect": "unknown-claim"
+    },
+    {
+      "id": "v6-outcome-linked",
+      "kind": "outcome",
+      "expect": "linked"
+    },
+    {
+      "id": "v6-outcome-unverified-assertion",
+      "kind": "outcome",
+      "outcomePatch": {
+        "assertionVerified": false
+      },
+      "expect": "unauthenticated-result"
+    },
+    {
+      "id": "v6-outcome-other-rp-id",
+      "kind": "outcome",
+      "outcomePatch": {
+        "rpId": "other.example"
+      },
+      "expect": "scope-mismatch"
+    },
+    {
+      "id": "v6-outcome-other-origin",
+      "kind": "outcome",
+      "outcomePatch": {
+        "origin": "https://other.example"
+      },
+      "expect": "scope-mismatch"
+    },
+    {
+      "id": "v6-outcome-registration-ceremony",
+      "kind": "outcome",
+      "outcomePatch": {
+        "type": "webauthn.create"
+      },
+      "expect": "scope-mismatch"
+    },
+    {
+      "id": "v6-outcome-other-challenge",
+      "kind": "outcome",
+      "outcomePatch": {
+        "challenge": "op-02"
+      },
+      "expect": "operation-mismatch"
+    },
+    {
+      "id": "v6-outcome-other-eligible-credential",
+      "kind": "outcome",
+      "outcomePatch": {
+        "credentialId": "credential-B",
+        "verifiedWith": {
+          "keyHandle": "key-handle-B",
+          "tbs": "tbs-01"
+        }
+      },
+      "expect": "credential-mismatch"
+    },
+    {
+      "id": "v6-outcome-signature-outside-auth-data",
+      "kind": "outcome",
+      "outcomePatch": {
+        "authDataSig": null
+      },
+      "expect": "signature-not-authenticated"
+    },
+    {
+      "id": "v6-outcome-client-signature-differs",
+      "kind": "outcome",
+      "outcomePatch": {
+        "clientSig": "sig-99"
+      },
+      "expect": "signature-not-authenticated"
+    },
+    {
+      "id": "v6-outcome-other-input",
+      "kind": "outcome",
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-02"
+        }
+      },
+      "expect": "input-mismatch"
+    },
+    {
+      "id": "v6-outcome-other-key-handle",
+      "kind": "outcome",
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-C",
+          "tbs": "tbs-01"
+        }
+      },
+      "expect": "input-mismatch"
+    },
+    {
+      "id": "v6-outcome-missing-required-uv",
+      "kind": "outcome",
+      "outcomePatch": {
+        "flags": {
+          "up": true,
+          "uv": false
+        }
+      },
+      "expect": "policy-unmet"
+    },
+    {
+      "id": "v6-outcome-missing-up",
+      "kind": "outcome",
+      "outcomePatch": {
+        "flags": {
+          "up": false,
+          "uv": true
+        }
+      },
+      "expect": "policy-unmet"
+    },
+    {
+      "id": "v6-lost-result-stays-unresolved",
+      "kind": "ceremony",
+      "steps": [
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "challenge-spent"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "v6-late-delivery-completes-original",
+      "kind": "ceremony",
+      "steps": [
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-01",
+          "expect": "completed"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-01",
+          "expect": "completed"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "completed"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "v6-second-signature-for-one-challenge-detected",
+      "kind": "ceremony",
+      "steps": [
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-01",
+          "expect": "completed"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-01",
+          "outcomePatch": {
+            "authDataSig": "sig-02",
+            "clientSig": "sig-02"
+          },
+          "expect": "reuse-detected"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "completed"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "v6-new-operation-is-a-new-invocation",
+      "kind": "ceremony",
+      "steps": [
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "begin",
+          "challenge": "op-02",
+          "expect": "unresolved"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-02",
+          "expect": "completed"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-03",
+          "expect": "unknown"
+        }
+      ],
+      "invocations": 2
+    },
+    {
+      "id": "v6-mismatched-delivery-leaves-operation-unresolved",
+      "kind": "ceremony",
+      "steps": [
+        {
+          "action": "begin",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        },
+        {
+          "action": "deliver",
+          "challenge": "op-01",
+          "outcomePatch": {
+            "credentialId": "credential-B"
+          },
+          "expect": "credential-mismatch"
+        },
+        {
+          "action": "lookup",
+          "challenge": "op-01",
+          "expect": "unresolved"
+        }
+      ],
+      "invocations": 1
+    }
+  ]
+}
