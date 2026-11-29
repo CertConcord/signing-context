@@ -2,7 +2,7 @@
 
 Focused interface requirements for binding an authorized key and exact signing input, declaring enforcement capabilities, and reconciling a lost result in experimental signing APIs.
 
-**Draft 06. No stable release or upstream adoption is claimed.**
+**Draft 07. No stable release or upstream adoption is claimed.**
 
 [Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) contains replayable positive and negative synthetic vectors.
 
