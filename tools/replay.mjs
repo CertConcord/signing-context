@@ -50,6 +50,8 @@ function linkedDigests(authorization) {
   return digests.map(item => item.hash);
 }
 
+const approvalTypes = ['https://cloudsignatureconsortium.org/2025/credential', 'credential'];
+
 function validClientId(value) {
   if (typeof value !== 'string' || !/^sc1:[A-Za-z0-9_-]{22}$/.test(value)) return false;
   const encoded = value.slice(4);
@@ -140,6 +142,15 @@ function runCase(corpus, vector) {
     // A CSC authorization event that leaves another signature or an unlinked hash cannot bind one operation ID.
     if (authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
         linked === null || linked.length !== 1) return 'unsupported';
+    // RFC 9396: `type` fixes the object's meaning; `locations` restricts the audience by exact string.
+    if (Object.hasOwn(authorization, 'documentDigests')) {
+      if (!approvalTypes.includes(authorization.type)) return 'unsupported';
+      if (Object.hasOwn(authorization, 'locations')) {
+        if (!Array.isArray(authorization.locations) ||
+            !authorization.locations.every(item => typeof item === 'string')) return 'unsupported';
+        if (!authorization.locations.includes(candidate.service)) return 'unauthorized';
+      }
+    }
     if (durable.revoked || now > durable.authorizationExpiresAt) return 'unauthorized';
     if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== durable.currentSad ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
