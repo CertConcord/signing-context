@@ -1730,6 +1730,39 @@
         {"action": "dispatch", "expect": "invalid-transition"}
       ],
       "invocations": 0
+    },
+    {
+      "id": "same-id-retry-returns-original-response-id",
+      "steps": [
+        {"action": "responseID", "expect": null},
+        {"action": "submit", "expect": "reserved"},
+        {"action": "responseID", "expect": "srv-000001"},
+        {"action": "submit", "expect": "reserved"},
+        {"action": "responseID", "expect": "srv-000001"},
+        {"action": "restart", "expect": "reserved"},
+        {"action": "responseID", "expect": "srv-000001"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "response-id-in-client-id-namespace-declines",
+      "capabilityPatch": {"responseIdPrefix": "sc1:"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "responseID", "expect": null}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "same-id-synchronous-retry-declines",
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "submit", "requestPatch": {"operationMode": "S"}, "expect": "unsupported"},
+        {"action": "dispatch", "expect": "unresolved"},
+        {"action": "submit", "expect": "unresolved"}
+      ],
+      "invocations": 1
     }
   ]
 }

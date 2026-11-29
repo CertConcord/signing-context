@@ -120,6 +120,10 @@ function runCase(corpus, vector) {
         capability.boundary !== 'service' ||
         capability.durableReservation !== true ||
         capability.clientLookup !== true) return 'unsupported';
+    // Server-generated responseID values stay outside the sc1: client-ID namespace.
+    const responseIdPrefix = capability.responseIdPrefix ?? 'srv-';
+    if (typeof responseIdPrefix !== 'string' || responseIdPrefix.length === 0 ||
+        responseIdPrefix.startsWith('sc1:')) return 'unsupported';
     if (candidate.inputKind !== 'digest' || candidate.operationMode !== 'A' ||
         !Array.isArray(candidate.hashes) || candidate.hashes.length !== 1 ||
         !canonicalBytes(candidate.hashes[0]) || !validClientId(candidate.clientData)) return 'unsupported';
@@ -176,7 +180,7 @@ function runCase(corpus, vector) {
     durable.grantUse.push({caller: copy(caller), eventId});
     durable.record = {request: copy(candidate), caller: copy(caller),
       selection: copy(resolvedSelection),
-      effectiveValidityPeriod,
+      effectiveValidityPeriod, responseID: `${responseIdPrefix}000001`,
       status: 'reserved', result: null};
     return 'reserved';
   }
@@ -270,6 +274,7 @@ function runCase(corpus, vector) {
         return statusOf(record);
       }
       case 'poll': return profileClientPoll(step);
+      case 'responseID': return record ? record.responseID : null;
       case 'inspectDurable':
         return {status: record?.status, result: record?.result,
           signatureBytesHex: record?.signatureBytesHex,
