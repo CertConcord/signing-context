@@ -111,6 +111,9 @@ function runCase(corpus, vector) {
       ? capability.defaultValidityPeriod : candidate.validity_period;
     if (!Number.isSafeInteger(effectiveValidityPeriod) ||
         effectiveValidityPeriod <= 0) return 'unsupported';
+    // A CSC authorization event that leaves another signature or an unlinked hash cannot bind one operation ID.
+    if (authorization.numSignatures !== 1 || !Array.isArray(authorization.hashes) ||
+        authorization.hashes.length !== 1) return 'unsupported';
     if (durable.revoked || now > authorization.expiresAt) return 'unauthorized';
     if (!sameBoundFields(candidate, authorization) ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
