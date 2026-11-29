@@ -32,7 +32,8 @@
     "response_uri": "https://client.example/signing-events",
     "policyEpoch": 7,
     "owner": "owner-01",
-    "expiresAt": 50
+    "expiresAt": 50,
+    "numSignatures": 1
   },
   "baseSelection": {
     "providerIdentity": "provider-instance-01",
@@ -1221,6 +1222,60 @@
         {"action": "submit", "expect": "unknown"}
       ],
       "invocations": 1
+    },
+    {
+      "id": "authorization-event-multi-signature-count-declines",
+      "authorizationPatch": {"numSignatures": 2},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-event-zero-count-declines",
+      "authorizationPatch": {"numSignatures": 0},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-event-non-integer-count-declines",
+      "authorizationPatch": {"numSignatures": "1"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-event-absent-count-declines",
+      "authorizationPatch": {"numSignatures": null},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-event-unlinked-hash-declines",
+      "authorizationPatch": {"hashes": null},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-event-two-linked-hashes-declines",
+      "authorizationPatch": {"hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
     }
   ]
 }
