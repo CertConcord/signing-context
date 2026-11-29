@@ -19,16 +19,20 @@ const statusOf = record => {
   if (record.status === 'completed') return `completed:${record.result}`;
   return record.status === 'expired' ? 'unknown' : record.status;
 };
-const sameBoundFields = (left, right) => boundFields.every(
-  field => field === 'hashes'
-    ? Array.isArray(left.hashes) && Array.isArray(right.hashes) &&
-      left.hashes.length === right.hashes.length &&
-      left.hashes.every((value, i) => {
-        const a = canonicalBytes(value);
-        const b = canonicalBytes(right.hashes[i]);
-        return a !== null && b !== null && a.equals(b);
-      })
-    : isDeepStrictEqual(left[field], right[field])
+const sameHashes = (left, right) => Array.isArray(left) && Array.isArray(right) &&
+  left.length === right.length &&
+  left.every((value, i) => {
+    const a = canonicalBytes(value);
+    const b = canonicalBytes(right[i]);
+    return a !== null && b !== null && a.equals(b);
+  });
+// SAD values issued for one authorization event, including renewals, identify that same event.
+const sameBoundFields = (left, right, eventOf = ref => ref) => boundFields.every(
+  field => field === 'hashes' ? sameHashes(left.hashes, right.hashes)
+    : field === 'authorizationRef'
+      ? eventOf(left.authorizationRef) !== null &&
+        eventOf(left.authorizationRef) === eventOf(right.authorizationRef)
+      : isDeepStrictEqual(left[field], right[field])
 );
 
 function validClientId(value) {
@@ -65,6 +69,10 @@ function runCase(corpus, vector) {
   let durable = {record: null, grantUse: [], revoked: false};
   let now = 1;
   let invocations = 0;
+  const issuedSads = new Set([authorization.authorizationRef]);
+  let currentSad = authorization.authorizationRef;
+  const eventOf = ref => issuedSads.has(ref) ? authorization.eventId : null;
+  const bound = (left, right) => sameBoundFields(left, right, eventOf);
 
   function callerFor(step) {
     return {...baseCaller, ...copy(step.callerPatch ?? {})};
@@ -102,7 +110,7 @@ function runCase(corpus, vector) {
     const prior = durable.record;
     if (prior && sameScope(prior.caller, caller) &&
         prior.request.clientData === candidate.clientData) {
-      return sameBoundFields(prior.request, candidate) ? statusOf(prior) : 'collision';
+      return bound(prior.request, candidate) ? statusOf(prior) : 'collision';
     }
     if (!supportedSigningTuple(candidate)) return 'unsupported';
     if (!serviceSupports(candidate)) return 'unsupported';
@@ -115,14 +123,15 @@ function runCase(corpus, vector) {
     if (authorization.numSignatures !== 1 || !Array.isArray(authorization.hashes) ||
         authorization.hashes.length !== 1) return 'unsupported';
     if (durable.revoked || now > authorization.expiresAt) return 'unauthorized';
-    if (!sameBoundFields(candidate, authorization) ||
+    if (!bound(candidate, authorization) || candidate.authorizationRef !== currentSad ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
     if (!selectedKeyEvidencePermits(candidate, selectedKeyEvidence, resolvedSelection))
       return 'key-incompatible';
+    const eventId = eventOf(candidate.authorizationRef);
     if (durable.grantUse.some(use => sameScope(use.caller, caller) &&
-        use.authorizationRef === candidate.authorizationRef)) return 'grant-spent';
+        use.eventId === eventId)) return 'grant-spent';
     if (prior) return 'capacity-unavailable';
-    durable.grantUse.push({caller: copy(caller), authorizationRef: candidate.authorizationRef});
+    durable.grantUse.push({caller: copy(caller), eventId});
     durable.record = {request: copy(candidate), caller: copy(caller),
       selection: copy(resolvedSelection),
       effectiveValidityPeriod,
@@ -177,7 +186,7 @@ function runCase(corpus, vector) {
           const effective = {...record.request, ...copy(step.effectiveRequestPatch ?? {})};
           const selected = {...resolvedSelection, ...copy(step.effectiveSelectionPatch ?? {})};
           if (effective.clientData !== record.request.clientData ||
-              !sameBoundFields(effective, record.request) ||
+              !bound(effective, record.request) ||
               !supportedSigningTuple(effective) ||
               !isDeepStrictEqual(selected, record.selection)) return (record.status = 'boundary-mismatch');
           if (!selectedKeyEvidencePermits(effective, selectedKeyEvidence, selected))
@@ -193,7 +202,7 @@ function runCase(corpus, vector) {
         if (step.resultBindingPatch) {
           const claimed = {...record.request, ...copy(step.resultBindingPatch)};
           if (claimed.clientData !== record.request.clientData ||
-              !sameBoundFields(claimed, record.request)) return 'outcome-mismatch';
+              !bound(claimed, record.request)) return 'outcome-mismatch';
         }
         if (step.resultSelectionPatch && !isDeepStrictEqual(
           {...record.selection, ...copy(step.resultSelectionPatch)}, record.selection)) return 'outcome-mismatch';
@@ -249,6 +258,20 @@ function runCase(corpus, vector) {
         durable = copy(durable);
         return durable.record ? statusOf(durable.record) : 'unknown';
       case 'revoke': durable.revoked = true; return 'revoked';
+      // CSC credentials/extendTransaction: a new SAD for the same event, never a new slot or digest.
+      case 'renew': {
+        const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : currentSad;
+        if (presented !== currentSad || durable.revoked || now > authorization.expiresAt ||
+            (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, authorization.hashes)) ||
+            typeof step.newRef !== 'string' || issuedSads.has(step.newRef)) return 'renewal-declined';
+        if (Object.hasOwn(step, 'expiresAt')) {
+          if (!Number.isSafeInteger(step.expiresAt) || step.expiresAt <= now) return 'renewal-declined';
+          authorization.expiresAt = step.expiresAt;
+        }
+        issuedSads.add(step.newRef);
+        currentSad = step.newRef;
+        return 'renewed';
+      }
       case 'advance':
         now = step.now;
         if (record?.status === 'completed' && now > record.resultAvailableUntil) {
