@@ -6,7 +6,7 @@ import {replayCases} from './replay.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const json=p=>JSON.parse(readFileSync(join(root,p),'utf8'));
 assert.equal(json('draft.json').stable,false);
-assert.equal(json('draft.json').edition,'draft-05');
+assert.equal(json('draft.json').edition,'draft-06');
 assert.equal(json('package.json').private,true);
 const caseCount=replayCases(json('cases.json'));
 for(const s of json('sources.json').sources){assert(s.url.startsWith('https://'));assert(/^[a-f0-9]{64}$/.test(s.sha256));}
