@@ -1,4 +1,4 @@
-# Protected Signing Operation Context — draft 02
+# Protected Signing Operation Context — draft 03
 
 Status: a focused, opt-in amendment proposal for experimental signing interfaces. It is not a browser API, a registered WebAuthn extension, a CSC conformance claim, or evidence of deployed platform support.
 
