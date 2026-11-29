@@ -1349,6 +1349,97 @@
         {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "unauthorized"}
       ],
       "invocations": 0
+    },
+    {
+      "id": "authorization-details-default-dtbsr-digest-reserves",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}]},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "authorization-details-explicit-dtbsr-digest-reserves",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "dtbsr"}]},
+      "steps": [
+        {"action": "submit", "expect": "reserved"},
+        {"action": "dispatch", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "authorization-details-sdr-digest-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "sdr"}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-sodr-digest-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "sodr"}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-unknown-hash-type-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "dtbs"}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-mixed-with-hashes-declines",
+      "authorizationPatch": {"documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-qualifier-only-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}], "credentialID": null, "signatureQualifier": "eu_eidas_qes"},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-two-digests-declines",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="},{"hash": "NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="}]},
+      "steps": [
+        {"action": "submit", "expect": "unsupported"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-other-digest-unauthorized",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"hash": "NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="}]},
+      "steps": [
+        {"action": "submit", "expect": "unauthorized"},
+        {"action": "dispatch", "expect": "invalid-transition"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "authorization-details-renewal-keeps-dtbsr-digest",
+      "authorizationPatch": {"hashes": null, "documentDigests": [{"label": "Example Contract", "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}]},
+      "steps": [
+        {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["NzPNl3/46xi5hzV+Is7Zn0YJfzHssjnoeK5jdg6D5NU="], "expect": "renewal-declined"},
+        {"action": "renew", "newRef": "grant-01-renewed", "hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="], "expect": "renewed"},
+        {"action": "submit", "requestPatch": {"authorizationRef": "grant-01-renewed"}, "expect": "reserved"}
+      ],
+      "invocations": 0
     }
   ]
 }
