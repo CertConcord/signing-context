@@ -2,11 +2,11 @@
 
 Focused interface requirements for binding an authorized key and exact signing input, declaring enforcement capabilities, and reconciling a lost result in experimental signing APIs.
 
-**Draft 10. No stable release or upstream adoption is claimed.**
+**Draft 10, a working proposal.**
 
 [Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) contains replayable positive and negative synthetic vectors, and [host cases](host-cases.json) replay the WebAuthn and Remote CryptoKeys host mapping.
 
-This repository can be reviewed and used independently of the CertConcord framework. It does not require the framework's authority hierarchy, operation objects or deployment. The framework selects this work through a pinned dependency and adds its own integration policy.
+This repository can be reviewed and used on its own, with its own contract, vectors and sources. The CertConcord framework selects this work through a pinned dependency and adds its own integration policy.
 
 Run with Node.js 24.15 or later:
 
