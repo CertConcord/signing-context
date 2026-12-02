@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Capability claims of draft section 3, evaluated from the fields a host actually exposes.
 const claims = ['raw-signing', 'ceremony-evidence', 'fixed-key-policy',
-  'protected-authorization', 'same-operation-recovery'];
+  'protected-authorization', 'same-operation-recovery', 'same-client-origin-recovery'];
 
 // WebAuthn sign extension version 6: signByCredential selects keyHandle and tbs for the chosen
 // credential; the assertion authenticates authenticator data holding the sig output, RP ID,
@@ -23,6 +23,13 @@ export function admittedClaims(host) {
     // The proposed record avoids a second invocation within one credential and RP ID.
     // Another eligible origin under that RP ID can receive its status result before RP verification.
     for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
+  } else if (host.kind === 'webauthn-sign-v6-browser-reserved') {
+    for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
+    if (admitted.has('ceremony-evidence') && host.browserOriginTrusted === true &&
+        host.browserMintsOperationId === true && host.durableReservation === true &&
+        host.bothReleasePathsGated === true &&
+        positiveInteger(host.attestedOperationRetention) && host.statusLookup === true)
+      admitted.add('same-client-origin-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
     // Proposed amendment: operationId binding and status lookup; no attestation channel exists.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);

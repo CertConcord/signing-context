@@ -53,6 +53,18 @@
       "attestedOperationRetention": 600,
       "statusLookup": true
     },
+    "v6b": {
+      "kind": "webauthn-sign-v6-browser-reserved",
+      "signingKeyRegistered": true,
+      "assertionVerified": true,
+      "signingKeyAttestationVerified": true,
+      "attestedOperationRetention": 600,
+      "statusLookup": true,
+      "browserOriginTrusted": true,
+      "browserMintsOperationId": true,
+      "durableReservation": true,
+      "bothReleasePathsGated": true
+    },
     "rcka": {
       "kind": "remote-cryptokeys-amended",
       "usages": [
@@ -66,6 +78,61 @@
     }
   },
   "cases": [
+    {
+      "id": "browser-reserved-same-client-origin-recovery-admitted",
+      "kind": "claim",
+      "host": "v6b",
+      "claim": "same-client-origin-recovery",
+      "expect": "admitted"
+    },
+    {
+      "id": "browser-reserved-without-trusted-origin-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"browserOriginTrusted": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-without-durable-record-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"durableReservation": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-with-page-chosen-id-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"browserMintsOperationId": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-with-one-release-path-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"bothReleasePathsGated": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-without-retention-evidence-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedOperationRetention": 0},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-without-lookup-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"statusLookup": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
     {
       "id": "v6-raw-signing-admitted",
       "kind": "claim",
