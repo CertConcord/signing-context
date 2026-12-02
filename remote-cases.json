@@ -16,29 +16,32 @@
   "cases": [
     {
       "id": "lost-result-recovers-after-platform-restart-without-reinvocation",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
       "steps": [
         {"action": "sign", "lost": true, "expect": "lost"},
         {"action": "restart", "expect": "restarted"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true},
-        {"action": "sign", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "sign", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },
     {
       "id": "authenticated-outcome-linked-to-record-recovers-after-lost-delivery",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
       "steps": [
         {"action": "sign", "lost": true, "outcomeEvidencePatch": {"authenticated": true, "signatureVerified": true, "operationId": "00112233445566778899aabbccddeeff", "origin": "https://sign.example", "provider": "provider-A", "keyIdentity": "key-version-1", "keyId": "platform-key-1", "algorithm": {"name": "RSA-PSS", "saltLength": 32}, "data": [1, 2, 3]}, "expect": "lost"},
         {"action": "restart", "expect": "restarted"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },
     {
       "id": "verified-variable-signature-recovers-original-octets",
+      "expectedSignatureHex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "steps": [
         {"action": "sign", "lost": true, "outcomeEvidencePatch": {"signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "signatureVerified": true}, "expect": "lost"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true},
-        {"action": "sign", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "sign", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },
@@ -134,10 +137,11 @@
     },
     {
       "id": "same-id-different-algorithm-parameter-collides",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
       "steps": [
         {"action": "sign", "lost": true, "expect": "lost"},
         {"action": "sign", "requestPatch": {"algorithm": {"name": "RSA-PSS", "saltLength": 33}}, "expect": "op-collision"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },
@@ -256,21 +260,23 @@
     },
     {
       "id": "foreign-origin-cannot-query-or-sign-with-selected-key",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
       "steps": [
         {"action": "sign", "lost": true, "expect": "lost"},
         {"action": "status", "browserOrigin": "https://other.sign.example", "expect": "unknown"},
         {"action": "sign", "browserOrigin": "https://other.sign.example", "expect": "denied"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },
     {
       "id": "unavailable-trusted-origin-cannot-query-or-sign",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
       "steps": [
         {"action": "sign", "lost": true, "expect": "lost"},
         {"action": "status", "browserOrigin": null, "expect": "invalid-request"},
         {"action": "sign", "browserOrigin": null, "expect": "invalid-request"},
-        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true}
       ],
       "invocations": 1
     },

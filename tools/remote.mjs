@@ -50,7 +50,6 @@ export function replayRemoteCases(corpus) {
     const records = new Map();
     let selection = structuredClone(corpus.baseSelection);
     let invocations = 0;
-    let firstSignature;
     for (const step of vector.steps) {
       const origin = Object.hasOwn(step, 'browserOrigin') ?
         step.browserOrigin : corpus.baseOrigin;
@@ -159,7 +158,6 @@ export function replayRemoteCases(corpus) {
                 } else {
                   admitted.signature = evidence.signature;
                   admitted.phase = 'completed';
-                  if (firstSignature === undefined) firstSignature = admitted.signature;
                   if (step.lost === true) state = 'lost';
                   else { state = 'completed'; pageSignature = admitted.signature; }
                 }
@@ -172,8 +170,11 @@ export function replayRemoteCases(corpus) {
       if (step.exposes === true) {
         assert.equal(typeof pageSignature, 'string', `${vector.id}: missing result`);
         assert.match(pageSignature, /^[0-9a-f]{64}$/, vector.id);
-        if (step.sameAsFirst === true)
-          assert.equal(pageSignature, firstSignature, `${vector.id}: original result changed`);
+        if (step.matchesOriginalSignature === true) {
+          assert.match(vector.expectedSignatureHex, /^[0-9a-f]{64}$/, `${vector.id}: missing original signature fixture`);
+          assert.equal(pageSignature, vector.expectedSignatureHex,
+            `${vector.id}: recovered signature differs from the original signer output`);
+        }
       } else assert.equal(pageSignature, null, `${vector.id}: result disclosure`);
     }
     assert.equal(invocations, vector.invocations, `${vector.id}: signing invocations`);
