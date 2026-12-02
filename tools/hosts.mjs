@@ -20,12 +20,10 @@ export function admittedClaims(host) {
   } else if (host.kind === 'remote-cryptokeys') {
     if (Array.isArray(host.usages) && host.usages.includes('sign')) admitted.add('raw-signing');
   } else if (host.kind === 'webauthn-sign-v6-amended') {
-    // Proposed amendment (draft section 6): op binding at the authenticator, declared by attestation.
+    // Proposed amendment (draft section 6): attested op retention and authenticated status lookup.
     for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
-    if (admitted.has('fixed-key-policy') && positiveInteger(host.attestedOperationRetention)) {
-      admitted.add('protected-authorization');
-      if (host.statusLookup === true) admitted.add('same-operation-recovery');
-    }
+    if (admitted.has('fixed-key-policy') && positiveInteger(host.attestedOperationRetention) &&
+        host.statusLookup === true) admitted.add('same-operation-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
     // Proposed amendment: operationId binding and status lookup; no attestation channel exists.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);
@@ -38,6 +36,18 @@ export function admittedClaims(host) {
 
 function positiveInteger(value) {
   return Number.isSafeInteger(value) && value > 0;
+}
+
+function validRawArgs(value) {
+  return Array.isArray(value) && value.length > 0 &&
+    value.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
+}
+
+function sameOptionalArgs(expected, observed) {
+  const present = Object.hasOwn(expected, 'args');
+  return present === Object.hasOwn(observed, 'args') &&
+    (!present || (validRawArgs(expected.args) && validRawArgs(observed.args) &&
+      Buffer.from(expected.args).equals(Buffer.from(observed.args))));
 }
 
 export function evaluateClaim(host, claim) {
@@ -55,7 +65,8 @@ export function verifyWebauthnOutcome(op, outcome) {
   if (typeof outcome.authDataSig !== 'string' || outcome.authDataSig.length === 0 ||
       outcome.clientSig !== outcome.authDataSig) return 'signature-not-authenticated';
   if (outcome.verifiedWith?.keyHandle !== op.keyHandle ||
-      outcome.verifiedWith?.tbs !== op.tbs) return 'input-mismatch';
+      outcome.verifiedWith?.tbs !== op.tbs ||
+      !sameOptionalArgs(op, outcome.verifiedWith ?? {})) return 'input-mismatch';
   if (outcome.flags?.up !== true || (op.keyPolicy?.uv === true && outcome.flags?.uv !== true))
     return 'policy-unmet';
   // Amended host: the authenticator echoes the bound op in the signed authenticator data.
@@ -66,9 +77,8 @@ export function verifyWebauthnOutcome(op, outcome) {
 
 const validOperationId = value => typeof value === 'string' && /^(?:[0-9a-f]{2}){16,64}$/.test(value);
 
-// Proposed key-boundary behavior for an amended host: one requester-scoped operation ID binds one
-// key handle and exact input, invokes the key once, keeps the result for the declared retention
-// and then a spent tombstone; status lookup answers only the original requester.
+// Proposed key-boundary behavior for an amended host: one authenticated requester and credential
+// scope binds an operation ID, key handle and exact input bytes; status never invokes the key.
 function runAmendedBoundary(vector, base) {
   const records = new Map();
   const tombstones = new Set();
@@ -76,25 +86,39 @@ function runAmendedBoundary(vector, base) {
   let invocations = 0;
   for (const step of vector.steps) {
     const request = {...base, ...structuredClone(step.requestPatch ?? {})};
-    const key = `${request.requester}|${request.op}`;
-    const record = records.get(key);
+    const scoped = request.requesterAuthenticated === true &&
+      typeof request.requester === 'string' && request.requester.length > 0 &&
+      typeof request.credentialId === 'string' && request.credentialId.length > 0;
+    const key = JSON.stringify([request.requester, request.credentialId, request.op]);
     let actual;
     switch (step.action) {
       case 'sign':
-        if (!validOperationId(request.op)) actual = 'invalid-op';
+        if (!scoped) actual = 'denied';
+        else if (!validOperationId(request.op)) actual = 'invalid-op';
+        else if (Object.hasOwn(request, 'args') && !validRawArgs(request.args)) actual = 'invalid-args';
         else if (tombstones.has(key)) actual = 'op-spent';
-        else if (record) actual = record.kh === request.kh && record.tbs === request.tbs
-          ? 'completed' : 'op-collision';
         else {
-          invocations++;
-          records.set(key, {kh: request.kh, tbs: request.tbs, sig: `sig:${request.kh}:${request.tbs}`,
-            expiresAt: now + request.retention});
-          actual = 'completed';
+          const record = records.get(key);
+          if (record) actual = record.kh === request.kh && record.tbs === request.tbs &&
+            sameOptionalArgs(record, request) ? 'completed' : 'op-collision';
+          else {
+            invocations++;
+            const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
+            const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
+              ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
+            records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
+              expiresAt: now + request.retention});
+            actual = 'completed';
+          }
         }
         if (actual === 'completed' && step.lost === true) actual = 'lost';
         break;
       case 'status':
-        actual = record && validOperationId(request.op) ? `completed:${record.sig}` : 'unknown';
+        if (!scoped || !validOperationId(request.op)) actual = 'unknown';
+        else {
+          const record = records.get(key);
+          actual = record ? `completed:${record.sig}` : 'unknown';
+        }
         break;
       case 'advance':
         now = step.now;

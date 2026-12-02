@@ -272,6 +272,56 @@
       "expect": "input-mismatch"
     },
     {
+      "id": "v6-outcome-additional-args-linked",
+      "kind": "outcome",
+      "operationPatch": {
+        "args": [160]
+      },
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "args": [160]
+        }
+      },
+      "expect": "linked"
+    },
+    {
+      "id": "v6-outcome-other-additional-args",
+      "kind": "outcome",
+      "operationPatch": {
+        "args": [160]
+      },
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "args": [161, 1, 1]
+        }
+      },
+      "expect": "input-mismatch"
+    },
+    {
+      "id": "v6-outcome-unverified-additional-args",
+      "kind": "outcome",
+      "operationPatch": {
+        "args": [160]
+      },
+      "expect": "input-mismatch"
+    },
+    {
+      "id": "v6-outcome-unrequested-additional-args",
+      "kind": "outcome",
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "args": [160]
+        }
+      },
+      "expect": "input-mismatch"
+    },
+    {
       "id": "v6-outcome-other-key-handle",
       "kind": "outcome",
       "outcomePatch": {
@@ -447,10 +497,31 @@
       "invocations": 1
     },
     {
-      "id": "amended-v6-protected-authorization-admitted",
+      "id": "amended-v6-protected-authorization-rejected",
       "kind": "claim",
       "host": "v6a",
       "claim": "protected-authorization",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-v6-raw-signing-admitted",
+      "kind": "claim",
+      "host": "v6a",
+      "claim": "raw-signing",
+      "expect": "admitted"
+    },
+    {
+      "id": "amended-v6-ceremony-evidence-admitted",
+      "kind": "claim",
+      "host": "v6a",
+      "claim": "ceremony-evidence",
+      "expect": "admitted"
+    },
+    {
+      "id": "amended-v6-fixed-key-policy-admitted",
+      "kind": "claim",
+      "host": "v6a",
+      "claim": "fixed-key-policy",
       "expect": "admitted"
     },
     {
@@ -467,7 +538,7 @@
       "hostPatch": {
         "attestedOperationRetention": null
       },
-      "claim": "protected-authorization",
+      "claim": "same-operation-recovery",
       "expect": "rejected"
     },
     {
@@ -477,7 +548,7 @@
       "hostPatch": {
         "signingKeyAttestationVerified": false
       },
-      "claim": "protected-authorization",
+      "claim": "same-operation-recovery",
       "expect": "rejected"
     },
     {
@@ -567,6 +638,33 @@
       "expect": "operation-mismatch"
     },
     {
+      "id": "amended-v6-status-result-fresh-challenge",
+      "kind": "outcome",
+      "operationPatch": {
+        "challenge": "fresh-status-challenge",
+        "operationId": "00112233445566778899aabbccddeeff"
+      },
+      "outcomePatch": {
+        "challenge": "fresh-status-challenge",
+        "authDataOp": "00112233445566778899aabbccddeeff"
+      },
+      "expect": "linked"
+    },
+    {
+      "id": "amended-v6-status-result-unverified-assertion",
+      "kind": "outcome",
+      "operationPatch": {
+        "challenge": "fresh-status-challenge",
+        "operationId": "00112233445566778899aabbccddeeff"
+      },
+      "outcomePatch": {
+        "challenge": "fresh-status-challenge",
+        "authDataOp": "00112233445566778899aabbccddeeff",
+        "assertionVerified": false
+      },
+      "expect": "unauthenticated-result"
+    },
+    {
       "id": "amended-boundary-binds-op-at-first-invocation",
       "kind": "boundary",
       "steps": [
@@ -647,6 +745,107 @@
       "invocations": 1
     },
     {
+      "id": "amended-boundary-additional-args-retry",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [160]
+          },
+          "lost": true,
+          "expect": "lost"
+        },
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [160]
+          },
+          "expect": "completed"
+        },
+        {
+          "action": "status",
+          "expect": "completed:sig:key-handle-A:tbs-01:args=a0"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-additional-args-collision",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [160]
+          },
+          "expect": "completed"
+        },
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [161, 1, 1]
+          },
+          "expect": "op-collision"
+        },
+        {
+          "action": "status",
+          "expect": "completed:sig:key-handle-A:tbs-01:args=a0"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-omitted-args-collide-with-presence",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "expect": "completed"
+        },
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [160]
+          },
+          "expect": "op-collision"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-present-args-collide-with-omission",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": [160]
+          },
+          "expect": "completed"
+        },
+        {
+          "action": "sign",
+          "expect": "op-collision"
+        }
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-malformed-args-decline",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "requestPatch": {
+            "args": "a0"
+          },
+          "expect": "invalid-args"
+        }
+      ],
+      "invocations": 0
+    },
+    {
       "id": "amended-boundary-other-requester-sees-unknown",
       "kind": "boundary",
       "steps": [
@@ -677,6 +876,50 @@
         }
       ],
       "invocations": 2
+    },
+    {
+      "id": "amended-boundary-other-credential-sees-unknown",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "expect": "completed"
+        },
+        {
+          "action": "status",
+          "requestPatch": {
+            "credentialId": "credential-B"
+          },
+          "expect": "unknown"
+        },
+        {
+          "action": "sign",
+          "requestPatch": {
+            "credentialId": "credential-B",
+            "kh": "key-handle-B"
+          },
+          "expect": "completed"
+        }
+      ],
+      "invocations": 2
+    },
+    {
+      "id": "amended-boundary-unverified-requester-sees-unknown",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "expect": "completed"
+        },
+        {
+          "action": "status",
+          "requestPatch": {
+            "requesterAuthenticated": false
+          },
+          "expect": "unknown"
+        }
+      ],
+      "invocations": 1
     },
     {
       "id": "amended-boundary-retention-ends-in-spent-tombstone",
@@ -735,6 +978,8 @@
   ],
   "amendedBoundary": {
     "requester": "rp:sign.example",
+    "requesterAuthenticated": true,
+    "credentialId": "credential-A",
     "op": "00112233445566778899aabbccddeeff",
     "kh": "key-handle-A",
     "tbs": "tbs-01",
