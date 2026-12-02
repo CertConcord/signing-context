@@ -94,6 +94,16 @@
       "invocations": 1
     },
     {
+      "id": "unavailable-trusted-origin-cannot-query-or-sign",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "status", "browserOrigin": null, "expect": "invalid-request"},
+        {"action": "sign", "browserOrigin": null, "expect": "invalid-request"},
+        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+      ],
+      "invocations": 1
+    },
+    {
       "id": "lost-provider-outcome-stays-unresolved-across-restart",
       "steps": [
         {"action": "sign", "lost": true, "expect": "lost"},

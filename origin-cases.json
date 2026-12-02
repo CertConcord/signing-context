@@ -45,6 +45,20 @@
       "invocations": 1
     },
     {
+      "id": "unavailable-trusted-origin-withholds-both-result-paths",
+      "steps": [
+        {"action": "rpIssue", "alias": "one", "challenge": "00112233445566778899aabbccddeeff", "expect": "rp-issued"},
+        {"action": "reserve", "alias": "one", "requestChallenge": "00112233445566778899aabbccddeeff", "expect": "reserved"},
+        {"action": "sign", "alias": "one", "lost": true, "expect": "lost"},
+        {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
+        {"action": "status", "alias": "one", "callerOrigin": null, "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "origin-denied"},
+        {"action": "sign", "alias": "one", "callerOrigin": null, "expect": "origin-denied"},
+        {"action": "status", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "completed", "exposes": true},
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"}
+      ],
+      "invocations": 1
+    },
+    {
       "id": "lost-browser-binding-does-not-reclaim-old-operation",
       "steps": [
         {"action": "rpIssue", "alias": "old", "challenge": "11223344556677889900aabbccddeeff", "expect": "rp-issued"},

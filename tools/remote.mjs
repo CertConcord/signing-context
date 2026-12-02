@@ -38,7 +38,8 @@ export function replayRemoteCases(corpus) {
     let invocations = 0;
     let firstSignature;
     for (const step of vector.steps) {
-      const origin = step.browserOrigin ?? corpus.baseOrigin;
+      const origin = Object.hasOwn(step, 'browserOrigin') ?
+        step.browserOrigin : corpus.baseOrigin;
       const request = {...structuredClone(corpus.baseRequest),
         ...structuredClone(step.requestPatch ?? {})};
       const recordKey = JSON.stringify([origin, request.operationId]);
