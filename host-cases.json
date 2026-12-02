@@ -796,6 +796,30 @@
       "expect": "rejected"
     },
     {
+      "id": "amended-rck-zero-retention-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"operationRetention": 0},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-maximum-unsigned-long-retention-admitted",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"operationRetention": 4294967295},
+      "claim": "same-operation-recovery",
+      "expect": "admitted"
+    },
+    {
+      "id": "amended-rck-retention-above-unsigned-long-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"operationRetention": 4294967296},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
       "id": "amended-rck-unverified-lookup-rejected",
       "kind": "claim",
       "host": "rckaVerified",

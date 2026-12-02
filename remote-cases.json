@@ -437,6 +437,77 @@
       "invocations": 1
     },
     {
+      "id": "zero-retention-cannot-admit-an-operation",
+      "operationRetention": 0,
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"},
+        {"action": "inspectPhase", "expect": "absent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "maximum-unsigned-long-retention-has-an-exact-deadline",
+      "operationRetention": 4294967295,
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "advance", "now": 4294967294, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 4294967295, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "inspectResult", "expect": "spent:erased"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "retention-above-unsigned-long-cannot-admit-an-operation",
+      "operationRetention": 4294967296,
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"},
+        {"action": "inspectPhase", "expect": "absent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "completion-deadline-overflow-stays-unresolved",
+      "steps": [
+        {"action": "sign", "outcomeAt": 9007199254740991, "expect": "clock-unavailable"},
+        {"action": "inspectPhase", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "authenticated-redelivery-keeps-original-bytes-and-deadline",
+      "expectedSignatureHex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "steps": [
+        {"action": "sign", "outcomeAt": 100, "lost": true, "outcomeEvidencePatch": {"signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "expect": "lost"},
+        {"action": "advance", "now": 200, "expect": "time-advanced"},
+        {"action": "deliverOutcome", "outcomeEvidencePatch": {"signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "expect": "duplicate-completed"},
+        {"action": "status", "clockNow": 699, "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "deliverOutcome", "outcomeEvidencePatch": {"authenticated": false, "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "expect": "unauthenticated-outcome"},
+        {"action": "deliverOutcome", "outcomeEvidencePatch": {"signature": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}, "expect": "outcome-mismatch"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 700, "expect": "time-advanced"},
+        {"action": "deliverOutcome", "outcomeEvidencePatch": {"signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "expect": "op-spent"},
+        {"action": "inspectResult", "expect": "spent:erased"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "unavailable-clock-denies-new-id-before-reservation",
+      "steps": [
+        {"action": "clockUnavailable", "expect": "clock-unavailable"},
+        {"action": "sign", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "clock-unavailable"},
+        {"action": "inspectPhase", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "absent"},
+        {"action": "clockRecovered", "now": 5, "expect": "clock-recovered"},
+        {"action": "sign", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "completed", "exposes": true},
+        {"action": "inspectPhase", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "completed"}
+      ],
+      "invocations": 1
+    },
+    {
       "id": "malformed-operation-id-does-not-dispatch",
       "steps": [
         {"action": "sign", "requestPatch": {"operationId": "0011"}, "expect": "invalid-request"},

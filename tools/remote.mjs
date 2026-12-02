@@ -11,6 +11,8 @@ const validAlgorithm = value => value && typeof value === 'object' &&
 const validResolvedKey = value =>
   typeof value.provider === 'string' && value.provider.length > 0 &&
   typeof value.keyIdentity === 'string' && value.keyIdentity.length > 0;
+const validRetention = value => Number.isInteger(value) &&
+  value >= 1 && value <= 0xffffffff;
 
 function sameKey(selection, record) {
   return selection.provider === record.provider &&
@@ -45,9 +47,12 @@ function syntheticSignature(record) {
 // supplied independently of the caller's request. It is not a WebKit implementation.
 export function replayRemoteCases(corpus) {
   assert.equal(corpus.format, 'synthetic-remote-key-boundary-v1');
-  assert(Number.isSafeInteger(corpus.operationRetention) && corpus.operationRetention > 0);
+  assert(validRetention(corpus.operationRetention));
   assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
   for (const vector of corpus.cases) {
+    // A case override represents the returned handle's retention value.
+    const retention = Object.hasOwn(vector, 'operationRetention') ?
+      vector.operationRetention : corpus.operationRetention;
     const records = new Map();
     let selection = structuredClone(corpus.baseSelection);
     let now = 0;
@@ -63,6 +68,16 @@ export function replayRemoteCases(corpus) {
         }
       }
     }
+    function outcomeEvidence(step, entry, origin, operationId) {
+      return {
+        authenticated: true, signatureVerified: true,
+        origin, operationId, keyId: entry.keyId,
+        provider: entry.provider, keyIdentity: entry.keyIdentity,
+        algorithm: structuredClone(entry.algorithm), data: [...entry.data],
+        signature: syntheticSignature(entry),
+        ...structuredClone(step.outcomeEvidencePatch ?? {})
+      };
+    }
     for (const step of vector.steps) {
       const origin = Object.hasOwn(step, 'browserOrigin') ?
         step.browserOrigin : corpus.baseOrigin;
@@ -72,7 +87,8 @@ export function replayRemoteCases(corpus) {
       const record = records.get(recordKey);
       let state;
       let pageSignature = null;
-      if ((step.action === 'status' || step.action === 'sign') && clockAvailable) {
+      if ((step.action === 'status' || step.action === 'sign' ||
+           step.action === 'deliverOutcome') && clockAvailable) {
         const observedTime = Object.hasOwn(step, 'clockNow') ? step.clockNow : now;
         if (!Number.isSafeInteger(observedTime) || observedTime < now)
           clockAvailable = false;
@@ -115,6 +131,20 @@ export function replayRemoteCases(corpus) {
         state = record?.phase ?? 'absent';
       } else if (step.action === 'inspectResult') {
         state = record ? `${record.phase}:${record.signature === null ? 'erased' : 'retained'}` : 'absent';
+      } else if (step.action === 'deliverOutcome') {
+        // A provider may redeliver the authenticated completion after its first delivery.
+        // It cannot replace stored bytes, renew the deadline or revive a spent tombstone.
+        if (!clockAvailable) state = 'clock-unavailable';
+        else if (!record) state = 'unknown';
+        else if (record.phase === 'spent') state = 'op-spent';
+        else if (record.phase !== 'completed') state = 'unresolved';
+        else {
+          const evidence = outcomeEvidence(step, record, origin, request.operationId);
+          if (evidence.authenticated !== true) state = 'unauthenticated-outcome';
+          else if (!matchesOutcome(evidence, record, origin, request.operationId) ||
+                   evidence.signature !== record.signature) state = 'outcome-mismatch';
+          else state = 'duplicate-completed';
+        }
       } else if (step.action === 'status' || step.action === 'sign') {
         if (typeof origin !== 'string' || origin.length === 0 ||
             !validOperationId(request.operationId) ||
@@ -122,6 +152,8 @@ export function replayRemoteCases(corpus) {
             (step.action === 'sign' &&
               (!validBytes(request.data) || !validAlgorithm(request.algorithm))))
           state = 'invalid-request';
+        else if (!validRetention(retention))
+          state = 'invalid-retention';
         else if (!clockAvailable)
           state = step.action === 'status' ? 'unknown' : 'clock-unavailable';
         else if (!Array.isArray(selection.allowedOrigins) ||
@@ -145,7 +177,7 @@ export function replayRemoteCases(corpus) {
             pageSignature = record.signature;
           }
         } else if (step.action === 'status') state = 'unknown';
-        else if (!Number.isSafeInteger(now + corpus.operationRetention))
+        else if (!Number.isSafeInteger(now + retention))
           state = 'clock-unavailable';
         else {
           // Resolve the effective provider/key, algorithm and bytes before any invocation.
@@ -189,28 +221,20 @@ export function replayRemoteCases(corpus) {
                 } else {
                   now = outcomeAt;
                   expireCompleted();
-                  const evidence = {
-                    authenticated: true, signatureVerified: true,
-                    origin, operationId: request.operationId,
-                    keyId: admitted.keyId, provider: admitted.provider,
-                    keyIdentity: admitted.keyIdentity,
-                    algorithm: structuredClone(admitted.algorithm), data: [...admitted.data],
-                    signature: syntheticSignature(admitted),
-                    ...structuredClone(step.outcomeEvidencePatch ?? {})
-                  };
+                  const evidence = outcomeEvidence(step, admitted, origin, request.operationId);
                   if (evidence.authenticated !== true) {
                     admitted.phase = 'unresolved';
                     state = 'unauthenticated-outcome';
                   } else if (!matchesOutcome(evidence, admitted, origin, request.operationId)) {
                     admitted.phase = 'unresolved';
                     state = 'outcome-mismatch';
-                  } else if (!Number.isSafeInteger(now + corpus.operationRetention)) {
+                  } else if (!Number.isSafeInteger(now + retention)) {
                     admitted.phase = 'unresolved';
                     state = 'clock-unavailable';
                   } else {
                     admitted.signature = evidence.signature;
                     admitted.completedAt = now;
-                    admitted.resultDeadline = now + corpus.operationRetention;
+                    admitted.resultDeadline = now + retention;
                     admitted.phase = 'completed';
                     if (step.lost === true) state = 'lost';
                     else { state = 'completed'; pageSignature = admitted.signature; }
