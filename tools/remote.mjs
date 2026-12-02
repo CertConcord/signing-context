@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+
+const validOperationId = value => typeof value === 'string' &&
+  /^(?:[0-9a-f]{2}){16,64}$/.test(value);
+const validBytes = value => Array.isArray(value) &&
+  value.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
+const validAlgorithm = value => value && typeof value === 'object' &&
+  typeof value.name === 'string' && value.name.length > 0;
+
+function sameKey(selection, record) {
+  return selection.provider === record.provider &&
+    selection.keyIdentity === record.keyIdentity;
+}
+
+function sameSignRequest(request, record) {
+  return request.keyId === record.keyId && validBytes(request.data) &&
+    Buffer.from(request.data).equals(Buffer.from(record.data)) &&
+    isDeepStrictEqual(request.algorithm, record.algorithm);
+}
+
+function syntheticSignature(record) {
+  return createHash('sha256').update(JSON.stringify([
+    record.provider, record.keyIdentity, record.algorithm,
+    Buffer.from(record.data).toString('hex')
+  ])).digest('hex');
+}
+
+// A proposed platform boundary, with authenticated browser origin and resolved provider/key
+// supplied independently of the caller's request. It is not a WebKit implementation.
+export function replayRemoteCases(corpus) {
+  assert.equal(corpus.format, 'synthetic-remote-key-boundary-v1');
+  assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
+  for (const vector of corpus.cases) {
+    const records = new Map();
+    let selection = structuredClone(corpus.baseSelection);
+    let invocations = 0;
+    let firstSignature;
+    for (const step of vector.steps) {
+      const origin = step.browserOrigin ?? corpus.baseOrigin;
+      const request = {...structuredClone(corpus.baseRequest),
+        ...structuredClone(step.requestPatch ?? {})};
+      const recordKey = JSON.stringify([origin, request.operationId]);
+      const record = records.get(recordKey);
+      let state;
+      let pageSignature = null;
+      if (step.action === 'changeSelection') {
+        selection = {...selection, ...structuredClone(step.selectionPatch)};
+        state = 'selection-changed';
+      } else if (step.action === 'restart') {
+        // The operation records and consumed dispatch markers are durable platform state.
+        state = 'restarted';
+      } else if (step.action === 'loseOutcome') {
+        assert(record, `${vector.id}: no operation to lose`);
+        record.phase = 'unresolved';
+        record.signature = null;
+        state = 'outcome-unresolved';
+      } else if (step.action === 'expire') {
+        assert(record, `${vector.id}: no operation to expire`);
+        record.phase = 'spent';
+        record.signature = null;
+        state = 'expired';
+      } else if (step.action === 'status' || step.action === 'sign') {
+        if (typeof origin !== 'string' || origin.length === 0 ||
+            !validOperationId(request.operationId) ||
+            typeof request.keyId !== 'string' || request.keyId.length === 0 ||
+            (step.action === 'sign' &&
+              (!validBytes(request.data) || !validAlgorithm(request.algorithm))))
+          state = 'invalid-request';
+        else if (!selection.allowedOrigins.includes(origin))
+          state = step.action === 'status' ? 'unknown' : 'denied';
+        else if (request.keyId !== selection.keyId)
+          state = step.action === 'status' ? 'unknown' : 'key-changed';
+        else if (record) {
+          if (!sameKey(selection, record))
+            state = step.action === 'status' ? 'unknown' : 'key-changed';
+          else if (step.action === 'sign' && !sameSignRequest(request, record))
+            state = 'op-collision';
+          else if (record.phase === 'unresolved') state = 'unresolved';
+          else if (record.phase === 'spent')
+            state = step.action === 'status' ? 'unknown' : 'op-spent';
+          else {
+            state = 'completed';
+            pageSignature = record.signature;
+          }
+        } else if (step.action === 'status') state = 'unknown';
+        else {
+          // Resolve the effective provider/key, algorithm and bytes before any invocation.
+          const admitted = {
+            keyId: request.keyId, provider: selection.provider,
+            keyIdentity: selection.keyIdentity,
+            algorithm: structuredClone(request.algorithm), data: [...request.data],
+            phase: 'reserved', signature: null
+          };
+          records.set(recordKey, admitted);
+          const atInvoke = {...selection, ...structuredClone(step.beforeInvokeSelectionPatch ?? {})};
+          const atInvokeAlgorithm = structuredClone(Object.hasOwn(step, 'beforeInvokeAlgorithm')
+            ? step.beforeInvokeAlgorithm : request.algorithm);
+          const atInvokeData = structuredClone(Object.hasOwn(step, 'beforeInvokeData')
+            ? step.beforeInvokeData : request.data);
+          if (!sameKey(atInvoke, admitted) || atInvoke.keyId !== admitted.keyId ||
+              !isDeepStrictEqual(atInvokeAlgorithm, admitted.algorithm) ||
+              !validBytes(atInvokeData) ||
+              !Buffer.from(atInvokeData).equals(Buffer.from(admitted.data))) {
+            admitted.phase = 'spent';
+            state = 'dispatch-mismatch';
+          } else {
+            // Write the dispatch marker before calling the external signer.
+            admitted.phase = 'dispatched';
+            invocations++;
+            admitted.signature = syntheticSignature(admitted);
+            admitted.phase = 'completed';
+            if (firstSignature === undefined) firstSignature = admitted.signature;
+            if (step.lost === true) state = 'lost';
+            else { state = 'completed'; pageSignature = admitted.signature; }
+          }
+        }
+      } else throw new Error(`Unknown remote action ${step.action}`);
+      assert.equal(state, step.expect, `${vector.id}: ${step.action}`);
+      if (step.exposes === true) {
+        assert.equal(typeof pageSignature, 'string', `${vector.id}: missing result`);
+        assert.match(pageSignature, /^[0-9a-f]{64}$/, vector.id);
+        if (step.sameAsFirst === true)
+          assert.equal(pageSignature, firstSignature, `${vector.id}: original result changed`);
+      } else assert.equal(pageSignature, null, `${vector.id}: result disclosure`);
+    }
+    assert.equal(invocations, vector.invocations, `${vector.id}: signing invocations`);
+  }
+  return corpus.cases.length;
+}
