@@ -1,5 +1,5 @@
 {
-  "reviewDate": "2026-11-30",
+  "reviewDate": "2026-12-02",
   "sources": [
     {
       "id": "rawSigningV6",
@@ -18,6 +18,12 @@
       "url": "https://raw.githubusercontent.com/w3c/webauthn/f2a5c86f6a093964d1cf471abadc1ab6ee4bc90d/index.bs",
       "sha256": "60801523aafa52809fff1842a01c6519e8436ad2bbf436ea0f7e93cf2b026dfe",
       "bytes": 763696
+    },
+    {
+      "id": "webCryptoRec2017",
+      "url": "https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/",
+      "sha256": "55f2fc292f774c7dd0cb84e80daafd110f9109a793b555dda8a3882281bc4d86",
+      "bytes": 838260
     },
     {
       "id": "webKitRemoteKeys",

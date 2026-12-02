@@ -31,7 +31,8 @@ export function replayOriginCases(corpus) {
       const op = aliases.get(step.alias);
       const request = {...structuredClone(corpus.baseRequest),
         ...structuredClone(step.requestPatch ?? {})};
-      const callerOrigin = step.callerOrigin ?? corpus.baseOrigin;
+      const callerOrigin = Object.hasOwn(step, 'callerOrigin') ?
+        step.callerOrigin : corpus.baseOrigin;
       let state;
       let page = null;
       if (step.action === 'rpIssue') {

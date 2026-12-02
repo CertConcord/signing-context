@@ -75,6 +75,22 @@
       "expiresAt": 100,
       "operationRetention": 600,
       "statusLookup": true
+    },
+    "rckaVerified": {
+      "kind": "remote-cryptokeys-amended",
+      "usages": ["sign"],
+      "extractable": false,
+      "keyId": "platform-key-1",
+      "expiresAt": 100,
+      "operationRetention": 600,
+      "statusLookup": true,
+      "verifiedOriginIsolation": true,
+      "verifiedResolvedKey": true,
+      "verifiedAlgorithmInput": true,
+      "verifiedDurableDispatch": true,
+      "verifiedNoReinvoke": true,
+      "verifiedLookup": true,
+      "verifiedTombstone": true
     }
   },
   "cases": [
@@ -692,11 +708,74 @@
       "expect": "rejected"
     },
     {
-      "id": "amended-rck-same-operation-recovery-admitted",
+      "id": "amended-rck-interface-fields-alone-recovery-rejected",
       "kind": "claim",
       "host": "rcka",
       "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-verified-boundary-recovery-admitted",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "claim": "same-operation-recovery",
       "expect": "admitted"
+    },
+    {
+      "id": "amended-rck-unverified-origin-isolation-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedOriginIsolation": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-resolved-key-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedResolvedKey": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-algorithm-input-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedAlgorithmInput": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-durable-dispatch-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedDurableDispatch": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-no-reinvoke-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedNoReinvoke": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-lookup-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedLookup": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-tombstone-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedTombstone": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
     },
     {
       "id": "amended-rck-protected-authorization-rejected",
@@ -708,7 +787,7 @@
     {
       "id": "amended-rck-without-key-id-recovery-rejected",
       "kind": "claim",
-      "host": "rcka",
+      "host": "rckaVerified",
       "hostPatch": {
         "keyId": null
       },

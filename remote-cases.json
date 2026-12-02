@@ -1,0 +1,226 @@
+{
+  "format": "synthetic-remote-key-boundary-v1",
+  "baseOrigin": "https://sign.example",
+  "baseRequest": {
+    "keyId": "platform-key-1",
+    "operationId": "00112233445566778899aabbccddeeff",
+    "algorithm": {"name": "RSA-PSS", "saltLength": 32},
+    "data": [1, 2, 3]
+  },
+  "baseSelection": {
+    "keyId": "platform-key-1",
+    "provider": "provider-A",
+    "keyIdentity": "key-version-1",
+    "allowedOrigins": ["https://sign.example"]
+  },
+  "cases": [
+    {
+      "id": "lost-result-recovers-after-platform-restart-without-reinvocation",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true},
+        {"action": "sign", "expect": "completed", "exposes": true, "sameAsFirst": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "same-id-different-algorithm-parameter-collides",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "sign", "requestPatch": {"algorithm": {"name": "RSA-PSS", "saltLength": 33}}, "expect": "op-collision"},
+        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "same-id-different-algorithm-name-collides",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "sign", "requestPatch": {"algorithm": {"name": "RSASSA-PKCS1-v1_5"}}, "expect": "op-collision"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "same-id-different-exact-data-collides",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "sign", "requestPatch": {"data": [1, 2, 4]}, "expect": "op-collision"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "same-key-id-remapped-to-another-key-does-not-release-result",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "changeSelection", "selectionPatch": {"keyIdentity": "key-version-2"}, "expect": "selection-changed"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "key-changed"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "provider-change-before-dispatch-spends-operation-without-signing",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"provider": "provider-B"}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "unresolved-provider-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"provider": null}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "empty-key-version-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"keyIdentity": ""}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "revoked-origin-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": ["https://other.sign.example"]}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "missing-origin-set-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": null}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "updated-origin-set-still-authorizes-original-origin",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": ["https://other.sign.example", "https://sign.example"]}, "expect": "completed", "exposes": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "missing-effective-provider-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"provider": null}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "key-changed"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "empty-effective-key-version-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"keyIdentity": ""}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "key-changed"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "missing-origin-authorization-set-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"allowedOrigins": null}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "denied"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "algorithm-parameter-change-before-dispatch-is-rejected",
+      "steps": [
+        {"action": "sign", "beforeInvokeAlgorithm": {"name": "RSA-PSS", "saltLength": 33}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "input-change-before-dispatch-is-rejected",
+      "steps": [
+        {"action": "sign", "beforeInvokeData": [1, 2, 4], "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "foreign-origin-cannot-query-or-sign-with-selected-key",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "status", "browserOrigin": "https://other.sign.example", "expect": "unknown"},
+        {"action": "sign", "browserOrigin": "https://other.sign.example", "expect": "denied"},
+        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "unavailable-trusted-origin-cannot-query-or-sign",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "status", "browserOrigin": null, "expect": "invalid-request"},
+        {"action": "sign", "browserOrigin": null, "expect": "invalid-request"},
+        {"action": "status", "expect": "completed", "exposes": true, "sameAsFirst": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "lost-provider-outcome-stays-unresolved-across-restart",
+      "steps": [
+        {"action": "sign", "outcomeUnknown": true, "expect": "lost"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "unresolved"},
+        {"action": "sign", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "unresolved-dispatch-remains-unresolved-after-retention-clock",
+      "steps": [
+        {"action": "sign", "outcomeUnknown": true, "expect": "lost"},
+        {"action": "expire", "expect": "unresolved"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "unresolved"},
+        {"action": "sign", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "expired-result-retains-spent-operation-id",
+      "steps": [
+        {"action": "sign", "expect": "completed", "exposes": true},
+        {"action": "expire", "expect": "expired"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "new-operation-id-starts-a-new-invocation",
+      "steps": [
+        {"action": "sign", "expect": "completed", "exposes": true},
+        {"action": "sign", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "completed", "exposes": true}
+      ],
+      "invocations": 2
+    },
+    {
+      "id": "malformed-operation-id-does-not-dispatch",
+      "steps": [
+        {"action": "sign", "requestPatch": {"operationId": "0011"}, "expect": "invalid-request"},
+        {"action": "status", "requestPatch": {"operationId": "0011"}, "expect": "invalid-request"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "missing-key-id-cannot-claim-bound-recovery",
+      "steps": [
+        {"action": "sign", "requestPatch": {"keyId": null}, "expect": "invalid-request"},
+        {"action": "status", "requestPatch": {"keyId": null}, "expect": "invalid-request"}
+      ],
+      "invocations": 0
+    }
+  ]
+}

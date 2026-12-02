@@ -33,10 +33,15 @@ export function admittedClaims(host) {
         positiveInteger(host.attestedOperationRetention) && host.statusLookup === true)
       admitted.add('same-client-origin-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
-    // Proposed amendment: operationId binding and status lookup; no attestation channel exists.
+    // Interface fields describe availability. Recovery additionally needs independently verified
+    // execution-boundary evidence; these fixture booleans are not published WebKit fields.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);
     if (admitted.has('raw-signing') && typeof host.keyId === 'string' && host.keyId.length > 0 &&
-        positiveInteger(host.operationRetention) && host.statusLookup === true)
+        positiveInteger(host.operationRetention) && host.statusLookup === true &&
+        host.verifiedOriginIsolation === true && host.verifiedResolvedKey === true &&
+        host.verifiedAlgorithmInput === true && host.verifiedDurableDispatch === true &&
+        host.verifiedNoReinvoke === true && host.verifiedLookup === true &&
+        host.verifiedTombstone === true)
       admitted.add('same-operation-recovery');
   }
   return admitted;
