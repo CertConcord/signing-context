@@ -110,10 +110,17 @@ const validOperationId = value => typeof value === 'string' && /^(?:[0-9a-f]{2})
 function runAmendedBoundary(vector, base) {
   const records = new Map();
   const tombstones = new Set();
-  // This trusted per-key value comes from attestation, never signInputs.
-  const {retention: attestedRetention, ...baseRequest} = base;
-  const retention = Object.hasOwn(vector, 'attestedOperationRetention') ?
-    vector.attestedOperationRetention : attestedRetention;
+  // Verified per-key attestation is separate from every signInputs request.
+  const {attestedKeyRetentions: baseAttestations, ...baseRequest} = base;
+  const attestations = Object.hasOwn(vector, 'attestedKeyRetentions') ?
+    vector.attestedKeyRetentions : baseAttestations;
+  function selectedRetention(request) {
+    if (!Array.isArray(attestations)) return null;
+    const matches = attestations.filter(item => item?.requester === request.requester &&
+      item.credentialId === request.credentialId && item.kh === request.kh);
+    return matches.length === 1 && matches[0].verified === true &&
+      positiveUnsignedLong(matches[0].retention) ? matches[0].retention : null;
+  }
   let now = 0;
   let invocations = 0;
   for (const step of vector.steps) {
@@ -128,21 +135,24 @@ function runAmendedBoundary(vector, base) {
         if (!scoped) actual = 'denied';
         else if (!validOperationId(request.op)) actual = 'invalid-op';
         else if (Object.hasOwn(request, 'args') && !validRawArgs(request.args)) actual = 'invalid-args';
-        else if (!positiveUnsignedLong(retention)) actual = 'invalid-retention';
         else if (tombstones.has(key)) actual = 'op-spent';
         else {
           const record = records.get(key);
           if (record) actual = record.kh === request.kh && record.tbs === request.tbs &&
             sameOptionalArgs(record, request) ? 'completed' : 'op-collision';
-          else if (!Number.isSafeInteger(now + retention)) actual = 'deadline-unrepresentable';
           else {
-            invocations++;
-            const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
-            const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
-              ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
-            records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
-              expiresAt: now + retention});
-            actual = 'completed';
+            const retention = selectedRetention(request);
+            if (retention === null) actual = 'invalid-retention';
+            else if (!Number.isSafeInteger(now + retention)) actual = 'deadline-unrepresentable';
+            else {
+              invocations++;
+              const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
+              const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
+                ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
+              records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
+                expiresAt: now + retention});
+              actual = 'completed';
+            }
           }
         }
         if (actual === 'completed' && step.lost === true) actual = 'lost';

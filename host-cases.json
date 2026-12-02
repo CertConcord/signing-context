@@ -1280,7 +1280,10 @@
     {
       "id": "amended-boundary-one-second-retention-expires-exactly",
       "kind": "boundary",
-      "attestedOperationRetention": 1,
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 1, "verified": true}
+      ],
       "steps": [
         {"action": "sign", "expect": "completed"},
         {"action": "advance", "now": 1, "expect": "time-advanced"},
@@ -1292,7 +1295,10 @@
     {
       "id": "amended-boundary-maximum-retention-expires-exactly",
       "kind": "boundary",
-      "attestedOperationRetention": 4294967295,
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 4294967295, "verified": true}
+      ],
       "steps": [
         {"action": "sign", "expect": "completed"},
         {"action": "advance", "now": 4294967294, "expect": "time-advanced"},
@@ -1306,7 +1312,10 @@
     {
       "id": "amended-boundary-zero-retention-rejected-before-invocation",
       "kind": "boundary",
-      "attestedOperationRetention": 0,
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 0, "verified": true}
+      ],
       "steps": [
         {"action": "sign", "expect": "invalid-retention"},
         {"action": "status", "expect": "unknown"}
@@ -1316,7 +1325,10 @@
     {
       "id": "amended-boundary-out-of-domain-retention-rejected-before-invocation",
       "kind": "boundary",
-      "attestedOperationRetention": 4294967296,
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 4294967296, "verified": true}
+      ],
       "steps": [
         {"action": "sign", "expect": "invalid-retention"},
         {"action": "status", "expect": "unknown"}
@@ -1343,6 +1355,97 @@
         {"action": "status", "expect": "unknown"}
       ],
       "invocations": 0
+    },
+    {
+      "id": "amended-boundary-missing-selected-key-retention-declines",
+      "kind": "boundary",
+      "attestedKeyRetentions": [],
+      "steps": [
+        {"action": "sign", "requestPatch": {"retention": 600,
+         "attestedKeyRetentions": [{"requester": "rp:sign.example",
+          "credentialId": "credential-A", "kh": "key-handle-A",
+          "retention": 600, "verified": true}]}, "expect": "invalid-retention"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-ambiguous-selected-key-retention-declines",
+      "kind": "boundary",
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 600, "verified": true},
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 30, "verified": true}
+      ],
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-unverified-selected-key-retention-declines",
+      "kind": "boundary",
+      "attestedKeyRetentions": [
+        {"requester": "rp:sign.example", "credentialId": "credential-A",
+         "kh": "key-handle-A", "retention": 600, "verified": false}
+      ],
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-retention-does-not-follow-another-key-handle",
+      "kind": "boundary",
+      "steps": [
+        {"action": "sign", "requestPatch": {"kh": "key-handle-B"},
+         "expect": "invalid-retention"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-retention-does-not-follow-another-rp",
+      "kind": "boundary",
+      "steps": [
+        {"action": "sign", "requestPatch": {"requester": "rp:other.example"},
+         "expect": "invalid-retention"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-second-key-keeps-its-own-period",
+      "kind": "boundary",
+      "steps": [
+        {"action": "sign", "expect": "completed"},
+        {"action": "advance", "now": 100, "expect": "time-advanced"},
+        {"action": "sign", "requestPatch": {"credentialId": "credential-B", "kh": "key-handle-B"},
+         "expect": "completed"},
+        {"action": "advance", "now": 129, "expect": "time-advanced"},
+        {"action": "status", "requestPatch": {"credentialId": "credential-B"},
+         "expect": "completed:sig:key-handle-B:tbs-01"},
+        {"action": "advance", "now": 130, "expect": "time-advanced"},
+        {"action": "status", "requestPatch": {"credentialId": "credential-B"},
+         "expect": "unknown"},
+        {"action": "sign", "requestPatch": {"credentialId": "credential-B", "kh": "key-handle-B"},
+         "expect": "op-spent"},
+        {"action": "status", "expect": "completed:sig:key-handle-A:tbs-01"}
+      ],
+      "invocations": 2
+    },
+    {
+      "id": "amended-boundary-nonzero-invocation-starts-retention",
+      "kind": "boundary",
+      "steps": [
+        {"action": "advance", "now": 100, "expect": "time-advanced"},
+        {"action": "sign", "expect": "completed"},
+        {"action": "advance", "now": 699, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed:sig:key-handle-A:tbs-01"},
+        {"action": "advance", "now": 700, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
     },
     {
       "id": "amended-boundary-malformed-op-declines",
@@ -1374,6 +1477,11 @@
     "op": "00112233445566778899aabbccddeeff",
     "kh": "key-handle-A",
     "tbs": "tbs-01",
-    "retention": 600
+    "attestedKeyRetentions": [
+      {"requester": "rp:sign.example", "credentialId": "credential-A",
+       "kh": "key-handle-A", "retention": 600, "verified": true},
+      {"requester": "rp:sign.example", "credentialId": "credential-B",
+       "kh": "key-handle-B", "retention": 30, "verified": true}
+    ]
   }
 }
