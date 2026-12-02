@@ -61,7 +61,7 @@
       "attestedOperationRetention": 600,
       "statusLookup": true,
       "browserOriginTrusted": true,
-      "browserMintsOperationId": true,
+      "rpChallengeVerified": true,
       "durableReservation": true,
       "bothReleasePathsGated": true
     },
@@ -102,10 +102,26 @@
       "expect": "rejected"
     },
     {
-      "id": "browser-reserved-with-page-chosen-id-rejected",
+      "id": "browser-reserved-without-rp-challenge-verification-rejected",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"browserMintsOperationId": false},
+      "hostPatch": {"rpChallengeVerified": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-with-unverified-retention-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"signingKeyAttestationVerified": false},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-with-missing-retention-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"signingKeyAttestationVerified": null},
       "claim": "same-client-origin-recovery",
       "expect": "rejected"
     },

@@ -25,8 +25,10 @@ export function admittedClaims(host) {
     for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
   } else if (host.kind === 'webauthn-sign-v6-browser-reserved') {
     for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
-    if (admitted.has('ceremony-evidence') && host.browserOriginTrusted === true &&
-        host.browserMintsOperationId === true && host.durableReservation === true &&
+    if (admitted.has('ceremony-evidence') &&
+        host.signingKeyAttestationVerified === true &&
+        host.browserOriginTrusted === true && host.rpChallengeVerified === true &&
+        host.durableReservation === true &&
         host.bothReleasePathsGated === true &&
         positiveInteger(host.attestedOperationRetention) && host.statusLookup === true)
       admitted.add('same-client-origin-recovery');

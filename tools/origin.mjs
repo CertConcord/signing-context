@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+
+const validChallenge = value => typeof value === 'string' &&
+  /^(?:[0-9a-f]{2}){16,64}$/.test(value);
 
 const validBytes = bytes => Array.isArray(bytes) && bytes.length > 0 &&
   bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
@@ -12,13 +14,16 @@ function sameInput(bound, request) {
     (validBytes(request.args) && Buffer.from(bound.args).equals(Buffer.from(request.args)));
 }
 
-// One trusted browser client. The alias is a fixture handle, not a caller-chosen operation ID.
-// Production ID generation needs a CSPRNG and durable storage before authenticator dispatch.
+// One trusted browser client. The alias is a fixture handle for an RP-issued challenge.
+// The RP keeps its expected challenge separately and verifies the returned client data.
 export function replayOriginCases(corpus) {
   assert.equal(corpus.format, 'synthetic-same-client-origin-v1');
   assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
   for (const vector of corpus.cases) {
     const aliases = new Map();
+    const rpExpected = new Map();
+    const rpIssued = new Set();
+    const pageResponses = new Map();
     const browserRecords = new Map();
     const authenticatorRecords = new Map();
     let invocations = 0;
@@ -29,16 +34,34 @@ export function replayOriginCases(corpus) {
       const callerOrigin = step.callerOrigin ?? corpus.baseOrigin;
       let state;
       let page = null;
-      if (step.action === 'reserve') {
-        if (aliases.has(step.alias) || Object.hasOwn(step, 'pageOperationId') ||
+      if (step.action === 'rpIssue') {
+        if (!validChallenge(step.challenge) || rpIssued.has(step.challenge))
+          state = 'invalid-rp-challenge';
+        else {
+          rpIssued.add(step.challenge);
+          rpExpected.set(step.alias, step.challenge);
+          state = 'rp-issued';
+        }
+      } else if (step.action === 'rpVerify') {
+        const response = pageResponses.get(step.alias);
+        state = response && step.assertionVerified !== false &&
+          response.challenge === rpExpected.get(step.alias) &&
+          response.op === aliases.get(step.alias) ? 'rp-accepted' : 'rp-rejected';
+        rpExpected.delete(step.alias);
+      } else if (step.action === 'reserve') {
+        // The browser sees the WebAuthn request; only the RP knows its issued challenge.
+        const requestedChallenge = step.requestChallenge;
+        if (aliases.has(step.alias) || !validChallenge(requestedChallenge) ||
+            (Object.hasOwn(step, 'pageOperationId') &&
+              step.pageOperationId !== requestedChallenge) ||
+            browserRecords.has(requestedChallenge) ||
             typeof callerOrigin !== 'string' || callerOrigin.length === 0 ||
             (Object.hasOwn(request, 'args') && !validBytes(request.args))) {
           state = 'invalid-reservation';
         } else {
-          // The browser alone mints the ID. The RP uses it as the first ceremony challenge.
-          const minted = randomBytes(16).toString('hex');
-          aliases.set(step.alias, minted);
-          browserRecords.set(minted, {...request, origin: callerOrigin, phase: 'reserved'});
+          aliases.set(step.alias, requestedChallenge);
+          browserRecords.set(requestedChallenge, {...request, origin: callerOrigin,
+            firstChallenge: requestedChallenge, phase: 'reserved'});
           state = 'reserved';
         }
       } else if (step.action === 'reload') {
@@ -60,6 +83,8 @@ export function replayOriginCases(corpus) {
         authenticatorRecords.set(op, {phase: 'spent'});
         state = 'expired';
       } else if (step.action === 'sign' || step.action === 'status') {
+        const challenge = step.challengeAlias ? aliases.get(step.challengeAlias) :
+          (step.challenge ?? op);
         const bound = op && browserRecords.get(op);
         if (!bound) state = 'unknown-binding';
         else if (bound.origin !== callerOrigin) state = 'origin-denied';
@@ -71,7 +96,8 @@ export function replayOriginCases(corpus) {
         else {
           let held = authenticatorRecords.get(op);
           if (step.action === 'sign' && bound.phase === 'reserved') {
-            if (step.challengeKind === 'fresh') state = 'challenge-mismatch';
+            if (!validChallenge(challenge) || challenge !== bound.firstChallenge)
+              state = 'challenge-mismatch';
             else if (held) state = 'foreign-result';
             else {
               // The durable dispatch marker precedes the only signing invocation.
@@ -84,7 +110,10 @@ export function replayOriginCases(corpus) {
             }
           }
           if (!state) {
-            if (bound.phase === 'reserved') state = 'unknown';
+            if (!validChallenge(challenge) ||
+                (step.action === 'status' && challenge === bound.firstChallenge))
+              state = 'challenge-mismatch';
+            else if (bound.phase === 'reserved') state = 'unknown';
             else if (!held || held.phase === 'unresolved') state = 'unresolved';
             else if (held.phase === 'spent') state = step.action === 'sign' ? 'spent' : 'unknown';
             else if (step.lost === true) state = 'lost';
@@ -93,7 +122,9 @@ export function replayOriginCases(corpus) {
               state = 'completed';
               // Both the signed authenticator extension and client extension result are withheld
               // until the same trusted-origin and durable-record check has passed.
-              page = {authenticatorDataSig: held.sig, clientExtensionSignature: held.sig};
+              page = {authenticatorDataSig: held.sig, clientExtensionSignature: held.sig,
+                challenge, op};
+              pageResponses.set(step.alias, page);
             }
           }
         }
