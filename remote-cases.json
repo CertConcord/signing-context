@@ -188,6 +188,34 @@
       "invocations": 1
     },
     {
+      "id": "pre-dispatch-crash-keeps-reservation-spent-without-signing",
+      "steps": [
+        {"action": "sign", "crashBeforeDispatch": true, "expect": "lost"},
+        {"action": "inspectPhase", "expect": "reserved"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "inspectPhase", "expect": "spent"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"},
+        {"action": "sign", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "completed", "exposes": true}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "dispatch-marker-crash-stays-unresolved-without-reinvocation",
+      "steps": [
+        {"action": "sign", "crashAfterDispatchMarker": true, "expect": "lost"},
+        {"action": "inspectPhase", "expect": "dispatched"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "unresolved"},
+        {"action": "sign", "expect": "unresolved"},
+        {"action": "expire", "expect": "unresolved"},
+        {"action": "status", "expect": "unresolved"}
+      ],
+      "invocations": 0
+    },
+    {
       "id": "expired-result-retains-spent-operation-id",
       "steps": [
         {"action": "sign", "expect": "completed", "exposes": true},

@@ -1,4 +1,4 @@
-# Protected Signing Operation Context — draft 13
+# Protected Signing Operation Context — draft 14
 
 Status: a focused, opt-in amendment proposal for experimental signing interfaces, with a synthetic reference model that replays its rules.
 
@@ -177,6 +177,10 @@ The algorithm argument of `subtle.sign` with a remote key carries the `RemoteSig
 A completed record keeps one immutable signature for `operationRetention` seconds from completion and then erases the result while keeping a spent operation-ID tombstone for the key's lifetime. A repeated call with the same origin, resolved provider/key, `keyId`, operation ID, algorithm parameters and data returns that signature without invoking the key; a changed algorithm, parameter, data or resolved key rejects without another invocation. `getRemoteSignStatus` answers the original browser origin and resolved key with `completed` and the signature, `unresolved` after dispatch without an established outcome, and `unknown` for every other operation ID, including one held for another origin or a key now resolved differently. It never invokes the key. `getRemoteKey` may report `operationRetention` and a `keyId` for a platform offering this amendment; those values do not attest that the platform implemented these execution rules.
 
 A remote handle with `keyId`, `operationRetention` and status lookup describes the proposed recovery interface. Admission of the same-operation recovery capability also requires the independently verified boundary evidence in section 3. A protected-authorization claim additionally requires verifiable evidence from the key boundary of the per-operation policy authority, selected key, operation ID, algorithm, exact input and authorization decision before invocation.
+
+A process loss after durable reservation but before the dispatch marker leaves a reserved record with no signer invocation. The recovery path converts that reservation into a spent tombstone. A status query returns `unknown`, and a same-ID retry cannot dispatch; a fresh ID can start a separate operation. The synthetic `crashBeforeDispatch` fixture checks this gap on both sides of a restart. The dispatch marker must be durably written before any external call for its absence to prove non-execution.
+
+A crash after the durable dispatch marker but before an observed external call leaves the original operation unresolved. The platform cannot infer from a missing local response that the signer was not called, so status and same-ID retry cannot release a signature or dispatch another call. The synthetic `crashAfterDispatchMarker` fixture checks the retained marker, restart, expiry and zero observed signer calls.
 
 ### 6.3 Security and privacy requirements
 
