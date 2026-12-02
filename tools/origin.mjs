@@ -7,6 +7,9 @@ const validBytes = bytes => Array.isArray(bytes) && bytes.length > 0 &&
   bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
 const validRetention = value => Number.isInteger(value) && value >= 1 &&
   value <= 0xffffffff;
+const validSelectedIdentity = request =>
+  [request.rpId, request.credentialId, request.keyHandle].every(value =>
+    typeof value === 'string' && value.length > 0);
 
 function selectedRetention(attestations, request) {
   if (!Array.isArray(attestations)) return null;
@@ -85,6 +88,7 @@ export function replayOriginCases(corpus) {
               step.pageOperationId !== requestedChallenge) ||
             browserRecords.has(requestedChallenge) ||
             typeof callerOrigin !== 'string' || callerOrigin.length === 0 ||
+             !validSelectedIdentity(request) ||
             (Object.hasOwn(request, 'args') && !validBytes(request.args))) {
           state = 'invalid-reservation';
         } else {
@@ -105,12 +109,21 @@ export function replayOriginCases(corpus) {
         state = 'reset';
       } else if (step.action === 'foreign-result') {
         assert(op, `${vector.id}: foreign result needs a reserved ID`);
-        authenticatorRecords.set(op, {phase: 'completed', sig: 'foreign-signature'});
-        state = 'foreign-result-injected';
+        const bound = browserRecords.get(op);
+        if (bound?.phase !== 'reserved' || authenticatorRecords.has(op))
+          state = 'event-rejected';
+        else {
+          // A pre-existing result occupies the ID but is never adopted or disclosed.
+          authenticatorRecords.set(op, {phase: 'foreign'});
+          state = 'foreign-result-injected';
+        }
       } else if (step.action === 'lose-authenticator-result') {
         assert(op, `${vector.id}: lost result needs an ID`);
-        authenticatorRecords.set(op, {phase: 'unresolved'});
-        state = 'result-unresolved';
+        const bound = browserRecords.get(op);
+        // An unknown dispatch outcome can remain unknown; a stored result is immutable.
+        state = bound?.phase === 'dispatched' &&
+          authenticatorRecords.get(op)?.phase === 'unresolved' ?
+          'result-unresolved' : 'event-rejected';
       } else if (step.action === 'advance') {
         assert(Number.isSafeInteger(step.now) && step.now >= now,
           `${vector.id}: trusted time must advance monotonically`);
@@ -143,10 +156,11 @@ export function replayOriginCases(corpus) {
               // The durable dispatch marker precedes the only signing invocation.
               bound.phase = 'dispatched';
               invocations++;
-              held = {phase: 'completed',
-                sig: `sig:${bound.keyHandle}:${bound.tbs}${Object.hasOwn(bound, 'args')
-                  ? `:args=${Buffer.from(bound.args).toString('hex')}` : ''}`,
-                expiresAt: now + bound.retention};
+              held = step.outcomeUnknown === true ? {phase: 'unresolved'} :
+                {phase: 'completed',
+                  sig: `sig:${bound.keyHandle}:${bound.tbs}${Object.hasOwn(bound, 'args')
+                    ? `:args=${Buffer.from(bound.args).toString('hex')}` : ''}`,
+                  expiresAt: now + bound.retention};
               authenticatorRecords.set(op, held);
             }
           }
