@@ -84,6 +84,29 @@
       "invocations": 0
     },
     {
+      "id": "revoked-origin-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": ["https://other.sign.example"]}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "missing-origin-set-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": null}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "updated-origin-set-still-authorizes-original-origin",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"allowedOrigins": ["https://other.sign.example", "https://sign.example"]}, "expect": "completed", "exposes": true}
+      ],
+      "invocations": 1
+    },
+    {
       "id": "missing-effective-provider-declines-before-reservation",
       "steps": [
         {"action": "changeSelection", "selectionPatch": {"provider": null}, "expect": "selection-changed"},

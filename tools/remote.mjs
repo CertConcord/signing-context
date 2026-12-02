@@ -103,7 +103,9 @@ export function replayRemoteCases(corpus) {
             ? step.beforeInvokeAlgorithm : request.algorithm);
           const atInvokeData = structuredClone(Object.hasOwn(step, 'beforeInvokeData')
             ? step.beforeInvokeData : request.data);
-          if (!validResolvedKey(atInvoke) || !sameKey(atInvoke, admitted) ||
+          if (!Array.isArray(atInvoke.allowedOrigins) ||
+              !atInvoke.allowedOrigins.includes(origin) ||
+              !validResolvedKey(atInvoke) || !sameKey(atInvoke, admitted) ||
               atInvoke.keyId !== admitted.keyId ||
               !isDeepStrictEqual(atInvokeAlgorithm, admitted.algorithm) ||
               !validBytes(atInvokeData) ||
