@@ -89,6 +89,7 @@
       "verifiedAlgorithmInput": true,
       "verifiedDurableDispatch": true,
       "verifiedNoReinvoke": true,
+      "verifiedOutcomeBinding": true,
       "verifiedLookup": true,
       "verifiedTombstone": true
     }
@@ -758,6 +759,22 @@
       "kind": "claim",
       "host": "rckaVerified",
       "hostPatch": {"verifiedNoReinvoke": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-outcome-binding-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedOutcomeBinding": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-missing-outcome-binding-evidence-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedOutcomeBinding": null},
       "claim": "same-operation-recovery",
       "expect": "rejected"
     },

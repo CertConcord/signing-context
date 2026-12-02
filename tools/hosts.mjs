@@ -40,7 +40,8 @@ export function admittedClaims(host) {
         positiveInteger(host.operationRetention) && host.statusLookup === true &&
         host.verifiedOriginIsolation === true && host.verifiedResolvedKey === true &&
         host.verifiedAlgorithmInput === true && host.verifiedDurableDispatch === true &&
-        host.verifiedNoReinvoke === true && host.verifiedLookup === true &&
+        host.verifiedNoReinvoke === true && host.verifiedOutcomeBinding === true &&
+        host.verifiedLookup === true &&
         host.verifiedTombstone === true)
       admitted.add('same-operation-recovery');
   }
