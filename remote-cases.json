@@ -68,6 +68,30 @@
       "invocations": 0
     },
     {
+      "id": "missing-effective-provider-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"provider": null}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "key-changed"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "empty-effective-key-version-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"keyIdentity": ""}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "key-changed"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "missing-origin-authorization-set-declines-before-reservation",
+      "steps": [
+        {"action": "changeSelection", "selectionPatch": {"allowedOrigins": null}, "expect": "selection-changed"},
+        {"action": "sign", "expect": "denied"}
+      ],
+      "invocations": 0
+    },
+    {
       "id": "algorithm-parameter-change-before-dispatch-is-rejected",
       "steps": [
         {"action": "sign", "beforeInvokeAlgorithm": {"name": "RSA-PSS", "saltLength": 33}, "expect": "dispatch-mismatch"},

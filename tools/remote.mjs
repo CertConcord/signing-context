@@ -8,6 +8,9 @@ const validBytes = value => Array.isArray(value) &&
   value.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
 const validAlgorithm = value => value && typeof value === 'object' &&
   typeof value.name === 'string' && value.name.length > 0;
+const validResolvedKey = value =>
+  typeof value.provider === 'string' && value.provider.length > 0 &&
+  typeof value.keyIdentity === 'string' && value.keyIdentity.length > 0;
 
 function sameKey(selection, record) {
   return selection.provider === record.provider &&
@@ -69,9 +72,10 @@ export function replayRemoteCases(corpus) {
             (step.action === 'sign' &&
               (!validBytes(request.data) || !validAlgorithm(request.algorithm))))
           state = 'invalid-request';
-        else if (!selection.allowedOrigins.includes(origin))
+        else if (!Array.isArray(selection.allowedOrigins) ||
+                 !selection.allowedOrigins.includes(origin))
           state = step.action === 'status' ? 'unknown' : 'denied';
-        else if (request.keyId !== selection.keyId)
+        else if (!validResolvedKey(selection) || request.keyId !== selection.keyId)
           state = step.action === 'status' ? 'unknown' : 'key-changed';
         else if (record) {
           if (!sameKey(selection, record))
