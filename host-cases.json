@@ -160,6 +160,22 @@
       "expect": "rejected"
     },
     {
+      "id": "browser-reserved-maximum-unsigned-long-retention-admitted",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedOperationRetention": 4294967295},
+      "claim": "same-client-origin-recovery",
+      "expect": "admitted"
+    },
+    {
+      "id": "browser-reserved-retention-above-unsigned-long-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedOperationRetention": 4294967296},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
       "id": "browser-reserved-without-lookup-rejected",
       "kind": "claim",
       "host": "v6b",
@@ -1238,7 +1254,7 @@
         },
         {
           "action": "advance",
-          "now": 600,
+          "now": 599,
           "expect": "time-advanced"
         },
         {
@@ -1247,7 +1263,7 @@
         },
         {
           "action": "advance",
-          "now": 601,
+          "now": 600,
           "expect": "time-advanced"
         },
         {
@@ -1260,6 +1276,73 @@
         }
       ],
       "invocations": 1
+    },
+    {
+      "id": "amended-boundary-one-second-retention-expires-exactly",
+      "kind": "boundary",
+      "attestedOperationRetention": 1,
+      "steps": [
+        {"action": "sign", "expect": "completed"},
+        {"action": "advance", "now": 1, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-maximum-retention-expires-exactly",
+      "kind": "boundary",
+      "attestedOperationRetention": 4294967295,
+      "steps": [
+        {"action": "sign", "expect": "completed"},
+        {"action": "advance", "now": 4294967294, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed:sig:key-handle-A:tbs-01"},
+        {"action": "advance", "now": 4294967295, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-zero-retention-rejected-before-invocation",
+      "kind": "boundary",
+      "attestedOperationRetention": 0,
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-out-of-domain-retention-rejected-before-invocation",
+      "kind": "boundary",
+      "attestedOperationRetention": 4294967296,
+      "steps": [
+        {"action": "sign", "expect": "invalid-retention"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "amended-boundary-request-cannot-extend-attested-retention",
+      "kind": "boundary",
+      "steps": [
+        {"action": "sign", "requestPatch": {"retention": 1200}, "expect": "completed"},
+        {"action": "advance", "now": 600, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "amended-boundary-unrepresentable-deadline-rejected-before-invocation",
+      "kind": "boundary",
+      "steps": [
+        {"action": "advance", "now": 9007199254740900, "expect": "time-advanced"},
+        {"action": "sign", "expect": "deadline-unrepresentable"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 0
     },
     {
       "id": "amended-boundary-malformed-op-declines",
