@@ -58,6 +58,12 @@
       "signingKeyRegistered": true,
       "assertionVerified": true,
       "signingKeyAttestationVerified": true,
+      "selectedRpId": "sign.example",
+      "selectedCredentialId": "credential-A",
+      "selectedKeyHandle": "key-handle-A",
+      "attestedKeyRetentions": [
+        {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 600, "verified": true}
+      ],
       "attestedOperationRetention": 600,
       "statusLookup": true,
       "browserOriginTrusted": true,
@@ -102,6 +108,79 @@
       "host": "v6b",
       "claim": "same-client-origin-recovery",
       "expect": "admitted"
+    },
+    {
+      "id": "browser-reserved-selected-key-without-its-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"selectedKeyHandle": "key-handle-B"},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-second-selected-key-with-own-period-admitted",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"selectedCredentialId": "credential-B", "selectedKeyHandle": "key-handle-B",
+        "attestedOperationRetention": 30, "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 600, "verified": true},
+          {"rpId": "sign.example", "credentialId": "credential-B", "keyHandle": "key-handle-B", "retention": 30, "verified": true}
+        ]},
+      "claim": "same-client-origin-recovery",
+      "expect": "admitted"
+    },
+    {
+      "id": "browser-reserved-selected-rp-without-its-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"selectedRpId": "other.example"},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-selected-credential-without-its-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"selectedCredentialId": "credential-B"},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-output-period-must-match-selected-attestation",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedOperationRetention": 30},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-selected-attestation-must-be-verified",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedKeyRetentions": [
+        {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 600, "verified": false}
+      ]},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-ambiguous-selected-attestation-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"attestedKeyRetentions": [
+        {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 600, "verified": true},
+        {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 30, "verified": true}
+      ]},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "browser-reserved-missing-selected-key-identity-rejected",
+      "kind": "claim",
+      "host": "v6b",
+      "hostPatch": {"selectedKeyHandle": null},
+      "claim": "same-client-origin-recovery",
+      "expect": "rejected"
     },
     {
       "id": "browser-reserved-without-trusted-origin-rejected",
@@ -155,7 +234,10 @@
       "id": "browser-reserved-without-retention-evidence-rejected",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"attestedOperationRetention": 0},
+      "hostPatch": {"attestedOperationRetention": 0,
+        "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 0, "verified": true}
+        ]},
       "claim": "same-client-origin-recovery",
       "expect": "rejected"
     },
@@ -163,7 +245,10 @@
       "id": "browser-reserved-maximum-unsigned-long-retention-admitted",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"attestedOperationRetention": 4294967295},
+      "hostPatch": {"attestedOperationRetention": 4294967295,
+        "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 4294967295, "verified": true}
+        ]},
       "claim": "same-client-origin-recovery",
       "expect": "admitted"
     },
@@ -171,7 +256,10 @@
       "id": "browser-reserved-retention-above-unsigned-long-rejected",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"attestedOperationRetention": 4294967296},
+      "hostPatch": {"attestedOperationRetention": 4294967296,
+        "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 4294967296, "verified": true}
+        ]},
       "claim": "same-client-origin-recovery",
       "expect": "rejected"
     },

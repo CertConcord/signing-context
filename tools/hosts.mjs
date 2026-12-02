@@ -30,7 +30,7 @@ export function admittedClaims(host) {
         host.browserOriginTrusted === true && host.rpChallengeVerified === true &&
         host.durableReservation === true &&
         host.bothReleasePathsGated === true &&
-        positiveUnsignedLong(host.attestedOperationRetention) && host.statusLookup === true)
+        selectedBrowserRetention(host) && host.statusLookup === true)
       admitted.add('same-client-origin-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
     // Interface fields describe availability. Recovery additionally needs independently verified
@@ -51,6 +51,19 @@ export function admittedClaims(host) {
 
 function positiveUnsignedLong(value) {
   return Number.isInteger(value) && value >= 1 && value <= 0xffffffff;
+}
+
+function selectedBrowserRetention(host) {
+  if (typeof host.selectedRpId !== 'string' || host.selectedRpId.length === 0 ||
+      typeof host.selectedCredentialId !== 'string' || host.selectedCredentialId.length === 0 ||
+      typeof host.selectedKeyHandle !== 'string' || host.selectedKeyHandle.length === 0 ||
+      !Array.isArray(host.attestedKeyRetentions)) return false;
+  const matches = host.attestedKeyRetentions.filter(item =>
+    item?.rpId === host.selectedRpId && item.credentialId === host.selectedCredentialId &&
+    item.keyHandle === host.selectedKeyHandle);
+  return matches.length === 1 && matches[0].verified === true &&
+    positiveUnsignedLong(matches[0].retention) &&
+    host.attestedOperationRetention === matches[0].retention;
 }
 
 function validRawArgs(value) {

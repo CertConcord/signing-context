@@ -5,6 +5,19 @@ const validChallenge = value => typeof value === 'string' &&
 
 const validBytes = bytes => Array.isArray(bytes) && bytes.length > 0 &&
   bytes.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255);
+const validRetention = value => Number.isInteger(value) && value >= 1 &&
+  value <= 0xffffffff;
+const validSelectedIdentity = request =>
+  [request.rpId, request.credentialId, request.keyHandle].every(value =>
+    typeof value === 'string' && value.length > 0);
+
+function selectedRetention(attestations, request) {
+  if (!Array.isArray(attestations)) return null;
+  const matches = attestations.filter(item => item?.rpId === request.rpId &&
+    item.credentialId === request.credentialId && item.keyHandle === request.keyHandle);
+  return matches.length === 1 && matches[0].verified === true &&
+    validRetention(matches[0].retention) ? matches[0].retention : null;
+}
 
 function sameInput(bound, request) {
   if (bound.rpId !== request.rpId || bound.credentialId !== request.credentialId ||
@@ -20,19 +33,34 @@ export function replayOriginCases(corpus) {
   assert.equal(corpus.format, 'synthetic-same-client-origin-v1');
   assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
   for (const vector of corpus.cases) {
+    const attestations = Object.hasOwn(vector, 'attestedKeyRetentions') ?
+      vector.attestedKeyRetentions : corpus.attestedKeyRetentions;
     const aliases = new Map();
     const rpRecords = new Map();
     const rpIssued = new Set();
     const pageResponses = new Map();
     const browserRecords = new Map();
     const authenticatorRecords = new Map();
+    let now = 0;
     let invocations = 0;
+    function expireCompleted() {
+      for (const [op, held] of authenticatorRecords)
+        if (held.phase === 'completed' && now >= held.expiresAt)
+          authenticatorRecords.set(op, {phase: 'spent'});
+    }
     for (const step of vector.steps) {
       const op = aliases.get(step.alias);
       const request = {...structuredClone(corpus.baseRequest),
         ...structuredClone(step.requestPatch ?? {})};
       const callerOrigin = Object.hasOwn(step, 'callerOrigin') ?
         step.callerOrigin : corpus.baseOrigin;
+      if ((step.action === 'sign' || step.action === 'status') &&
+          Object.hasOwn(step, 'clockNow')) {
+        assert(Number.isSafeInteger(step.clockNow) && step.clockNow >= now,
+          `${vector.id}: trusted time must advance monotonically`);
+        now = step.clockNow;
+        expireCompleted();
+      }
       let state;
       let page = null;
       if (step.action === 'rpIssue') {
@@ -60,13 +88,18 @@ export function replayOriginCases(corpus) {
               step.pageOperationId !== requestedChallenge) ||
             browserRecords.has(requestedChallenge) ||
             typeof callerOrigin !== 'string' || callerOrigin.length === 0 ||
+             !validSelectedIdentity(request) ||
             (Object.hasOwn(request, 'args') && !validBytes(request.args))) {
           state = 'invalid-reservation';
         } else {
-          aliases.set(step.alias, requestedChallenge);
-          browserRecords.set(requestedChallenge, {...request, origin: callerOrigin,
-            firstChallenge: requestedChallenge, phase: 'reserved'});
-          state = 'reserved';
+          const retention = selectedRetention(attestations, request);
+          if (retention === null) state = 'invalid-retention';
+          else {
+            aliases.set(step.alias, requestedChallenge);
+            browserRecords.set(requestedChallenge, {...request, origin: callerOrigin,
+              retention, firstChallenge: requestedChallenge, phase: 'reserved'});
+            state = 'reserved';
+          }
         }
       } else if (step.action === 'reload') {
         // Durable browser and authenticator records survive a browser process restart.
@@ -76,16 +109,27 @@ export function replayOriginCases(corpus) {
         state = 'reset';
       } else if (step.action === 'foreign-result') {
         assert(op, `${vector.id}: foreign result needs a reserved ID`);
-        authenticatorRecords.set(op, {phase: 'completed', sig: 'foreign-signature'});
-        state = 'foreign-result-injected';
+        const bound = browserRecords.get(op);
+        if (bound?.phase !== 'reserved' || authenticatorRecords.has(op))
+          state = 'event-rejected';
+        else {
+          // A pre-existing result occupies the ID but is never adopted or disclosed.
+          authenticatorRecords.set(op, {phase: 'foreign'});
+          state = 'foreign-result-injected';
+        }
       } else if (step.action === 'lose-authenticator-result') {
         assert(op, `${vector.id}: lost result needs an ID`);
-        authenticatorRecords.set(op, {phase: 'unresolved'});
-        state = 'result-unresolved';
-      } else if (step.action === 'expire') {
-        assert(op, `${vector.id}: expiry needs an ID`);
-        authenticatorRecords.set(op, {phase: 'spent'});
-        state = 'expired';
+        const bound = browserRecords.get(op);
+        // An unknown dispatch outcome can remain unknown; a stored result is immutable.
+        state = bound?.phase === 'dispatched' &&
+          authenticatorRecords.get(op)?.phase === 'unresolved' ?
+          'result-unresolved' : 'event-rejected';
+      } else if (step.action === 'advance') {
+        assert(Number.isSafeInteger(step.now) && step.now >= now,
+          `${vector.id}: trusted time must advance monotonically`);
+        now = step.now;
+        expireCompleted();
+        state = 'time-advanced';
       } else if (step.action === 'sign' || step.action === 'status') {
         const challenge = step.challengeAlias ? aliases.get(step.challengeAlias) :
           (step.challenge ?? op);
@@ -103,13 +147,20 @@ export function replayOriginCases(corpus) {
             if (!validChallenge(challenge) || challenge !== bound.firstChallenge)
               state = 'challenge-mismatch';
             else if (held) state = 'foreign-result';
+            else if (!Number.isSafeInteger(now + bound.retention)) {
+              bound.phase = 'spent';
+              authenticatorRecords.set(op, {phase: 'spent'});
+              state = 'deadline-unrepresentable';
+            }
             else {
               // The durable dispatch marker precedes the only signing invocation.
               bound.phase = 'dispatched';
               invocations++;
-              held = {phase: 'completed',
-                sig: `sig:${bound.keyHandle}:${bound.tbs}${Object.hasOwn(bound, 'args')
-                  ? `:args=${Buffer.from(bound.args).toString('hex')}` : ''}`};
+              held = step.outcomeUnknown === true ? {phase: 'unresolved'} :
+                {phase: 'completed',
+                  sig: `sig:${bound.keyHandle}:${bound.tbs}${Object.hasOwn(bound, 'args')
+                    ? `:args=${Buffer.from(bound.args).toString('hex')}` : ''}`,
+                  expiresAt: now + bound.retention};
               authenticatorRecords.set(op, held);
             }
           }
