@@ -12,10 +12,10 @@
         {"action": "reload", "expect": "reloaded"},
         {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
         {"action": "status", "alias": "one", "expect": "completed", "exposes": true, "challenge": "102132435465768798a9bacbdcedfe0f"},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-accepted"},
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"},
         {"action": "rpIssue", "alias": "one", "challenge": "2031425364758697a8b9cadbecfd0e1f", "expect": "rp-issued"},
         {"action": "sign", "alias": "one", "expect": "completed", "exposes": true, "challenge": "2031425364758697a8b9cadbecfd0e1f"},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-accepted"}
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"}
       ],
       "invocations": 1
     },
@@ -29,7 +29,7 @@
         {"action": "sign", "alias": "one", "callerOrigin": "https://other.sign.example", "expect": "origin-denied"},
         {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
         {"action": "status", "alias": "one", "expect": "completed", "exposes": true, "challenge": "102132435465768798a9bacbdcedfe0f"},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-accepted"}
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"}
       ],
       "invocations": 1
     },
@@ -115,7 +115,7 @@
         {"action": "sign", "alias": "one", "requestPatch": {"args": [160]}, "lost": true, "expect": "lost"},
         {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
         {"action": "status", "alias": "one", "requestPatch": {"args": [160]}, "expect": "completed", "exposes": true, "signature": "sig:key-handle-A:tbs-01:args=a0", "challenge": "102132435465768798a9bacbdcedfe0f"},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-accepted"}
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"}
       ],
       "invocations": 1
     },
@@ -161,9 +161,9 @@
         {"action": "sign", "alias": "one", "challengeAlias": "two", "expect": "challenge-mismatch"},
         {"action": "sign", "alias": "two", "challengeAlias": "one", "expect": "challenge-mismatch"},
         {"action": "sign", "alias": "one", "expect": "completed", "exposes": true},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-accepted"},
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-accepted"},
         {"action": "sign", "alias": "two", "expect": "completed", "exposes": true},
-        {"action": "rpVerify", "alias": "two", "expect": "rp-accepted"}
+        {"action": "rpVerify", "alias": "two", "assertionVerified": true, "expect": "rp-accepted"}
       ],
       "invocations": 2
     },
@@ -173,7 +173,7 @@
         {"action": "rpIssue", "alias": "one", "challenge": "00112233445566778899aabbccddeeff", "expect": "rp-issued"},
         {"action": "reserve", "alias": "one", "requestChallenge": "ffeeddccbbaa99887766554433221100", "expect": "reserved"},
         {"action": "sign", "alias": "one", "expect": "completed", "exposes": true},
-        {"action": "rpVerify", "alias": "one", "expect": "rp-rejected"}
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-rejected"}
       ],
       "invocations": 1
     },
@@ -184,6 +184,40 @@
         {"action": "reserve", "alias": "one", "requestChallenge": "00112233445566778899aabbccddeeff", "expect": "reserved"},
         {"action": "sign", "alias": "one", "expect": "completed", "exposes": true},
         {"action": "rpVerify", "alias": "one", "assertionVerified": false, "expect": "rp-rejected"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "rp-rejects-wrong-fresh-challenge-with-correct-original-operation",
+      "steps": [
+        {"action": "rpIssue", "alias": "one", "challenge": "00112233445566778899aabbccddeeff", "expect": "rp-issued"},
+        {"action": "reserve", "alias": "one", "requestChallenge": "00112233445566778899aabbccddeeff", "expect": "reserved"},
+        {"action": "sign", "alias": "one", "lost": true, "expect": "lost"},
+        {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
+        {"action": "status", "alias": "one", "challenge": "2031425364758697a8b9cadbecfd0e1f", "expect": "completed", "exposes": true},
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-rejected"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "rp-rejects-original-operation-mismatch-after-fresh-challenge",
+      "steps": [
+        {"action": "rpIssue", "alias": "one", "challenge": "00112233445566778899aabbccddeeff", "expect": "rp-issued"},
+        {"action": "reserve", "alias": "one", "requestChallenge": "ffeeddccbbaa99887766554433221100", "expect": "reserved"},
+        {"action": "sign", "alias": "one", "lost": true, "expect": "lost"},
+        {"action": "rpIssue", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "rp-issued"},
+        {"action": "status", "alias": "one", "challenge": "102132435465768798a9bacbdcedfe0f", "expect": "completed", "exposes": true},
+        {"action": "rpVerify", "alias": "one", "assertionVerified": true, "expect": "rp-rejected"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "rp-rejects-missing-assertion-verification-evidence",
+      "steps": [
+        {"action": "rpIssue", "alias": "one", "challenge": "00112233445566778899aabbccddeeff", "expect": "rp-issued"},
+        {"action": "reserve", "alias": "one", "requestChallenge": "00112233445566778899aabbccddeeff", "expect": "reserved"},
+        {"action": "sign", "alias": "one", "expect": "completed", "exposes": true},
+        {"action": "rpVerify", "alias": "one", "expect": "rp-rejected"}
       ],
       "invocations": 1
     }

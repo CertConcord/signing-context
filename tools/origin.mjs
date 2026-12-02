@@ -21,7 +21,7 @@ export function replayOriginCases(corpus) {
   assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
   for (const vector of corpus.cases) {
     const aliases = new Map();
-    const rpExpected = new Map();
+    const rpRecords = new Map();
     const rpIssued = new Set();
     const pageResponses = new Map();
     const browserRecords = new Map();
@@ -39,15 +39,18 @@ export function replayOriginCases(corpus) {
           state = 'invalid-rp-challenge';
         else {
           rpIssued.add(step.challenge);
-          rpExpected.set(step.alias, step.challenge);
+          const prior = rpRecords.get(step.alias);
+          rpRecords.set(step.alias, {op: prior?.op ?? step.challenge,
+            challenge: step.challenge});
           state = 'rp-issued';
         }
       } else if (step.action === 'rpVerify') {
         const response = pageResponses.get(step.alias);
-        state = response && step.assertionVerified !== false &&
-          response.challenge === rpExpected.get(step.alias) &&
-          response.op === aliases.get(step.alias) ? 'rp-accepted' : 'rp-rejected';
-        rpExpected.delete(step.alias);
+        const registered = rpRecords.get(step.alias);
+        state = response && step.assertionVerified === true &&
+          response.challenge === registered?.challenge &&
+          response.op === registered.op ? 'rp-accepted' : 'rp-rejected';
+        if (registered) registered.challenge = null;
       } else if (step.action === 'reserve') {
         // The browser sees the WebAuthn request; only the RP knows its issued challenge.
         const requestedChallenge = step.requestChallenge;
