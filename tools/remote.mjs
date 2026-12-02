@@ -55,16 +55,15 @@ export function replayRemoteCases(corpus) {
       } else if (step.action === 'restart') {
         // The operation records and consumed dispatch markers are durable platform state.
         state = 'restarted';
-      } else if (step.action === 'loseOutcome') {
-        assert(record, `${vector.id}: no operation to lose`);
-        record.phase = 'unresolved';
-        record.signature = null;
-        state = 'outcome-unresolved';
       } else if (step.action === 'expire') {
         assert(record, `${vector.id}: no operation to expire`);
-        record.phase = 'spent';
-        record.signature = null;
-        state = 'expired';
+        if (record.phase === 'unresolved' || record.phase === 'dispatched')
+          state = 'unresolved';
+        else {
+          record.phase = 'spent';
+          record.signature = null;
+          state = 'expired';
+        }
       } else if (step.action === 'status' || step.action === 'sign') {
         if (typeof origin !== 'string' || origin.length === 0 ||
             !validOperationId(request.operationId) ||
@@ -104,7 +103,8 @@ export function replayRemoteCases(corpus) {
             ? step.beforeInvokeAlgorithm : request.algorithm);
           const atInvokeData = structuredClone(Object.hasOwn(step, 'beforeInvokeData')
             ? step.beforeInvokeData : request.data);
-          if (!sameKey(atInvoke, admitted) || atInvoke.keyId !== admitted.keyId ||
+          if (!validResolvedKey(atInvoke) || !sameKey(atInvoke, admitted) ||
+              atInvoke.keyId !== admitted.keyId ||
               !isDeepStrictEqual(atInvokeAlgorithm, admitted.algorithm) ||
               !validBytes(atInvokeData) ||
               !Buffer.from(atInvokeData).equals(Buffer.from(admitted.data))) {
@@ -114,11 +114,16 @@ export function replayRemoteCases(corpus) {
             // Write the dispatch marker before calling the external signer.
             admitted.phase = 'dispatched';
             invocations++;
-            admitted.signature = syntheticSignature(admitted);
-            admitted.phase = 'completed';
-            if (firstSignature === undefined) firstSignature = admitted.signature;
-            if (step.lost === true) state = 'lost';
-            else { state = 'completed'; pageSignature = admitted.signature; }
+            if (step.outcomeUnknown === true) {
+              admitted.phase = 'unresolved';
+              state = 'lost';
+            } else {
+              admitted.signature = syntheticSignature(admitted);
+              admitted.phase = 'completed';
+              if (firstSignature === undefined) firstSignature = admitted.signature;
+              if (step.lost === true) state = 'lost';
+              else { state = 'completed'; pageSignature = admitted.signature; }
+            }
           }
         }
       } else throw new Error(`Unknown remote action ${step.action}`);

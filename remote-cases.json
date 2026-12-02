@@ -68,6 +68,22 @@
       "invocations": 0
     },
     {
+      "id": "unresolved-provider-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"provider": null}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "empty-key-version-before-invocation-spends-operation",
+      "steps": [
+        {"action": "sign", "beforeInvokeSelectionPatch": {"keyIdentity": ""}, "expect": "dispatch-mismatch"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 0
+    },
+    {
       "id": "missing-effective-provider-declines-before-reservation",
       "steps": [
         {"action": "changeSelection", "selectionPatch": {"provider": null}, "expect": "selection-changed"},
@@ -130,8 +146,18 @@
     {
       "id": "lost-provider-outcome-stays-unresolved-across-restart",
       "steps": [
-        {"action": "sign", "lost": true, "expect": "lost"},
-        {"action": "loseOutcome", "expect": "outcome-unresolved"},
+        {"action": "sign", "outcomeUnknown": true, "expect": "lost"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "expect": "unresolved"},
+        {"action": "sign", "expect": "unresolved"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "unresolved-dispatch-remains-unresolved-after-retention-clock",
+      "steps": [
+        {"action": "sign", "outcomeUnknown": true, "expect": "lost"},
+        {"action": "expire", "expect": "unresolved"},
         {"action": "restart", "expect": "restarted"},
         {"action": "status", "expect": "unresolved"},
         {"action": "sign", "expect": "unresolved"}
