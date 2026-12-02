@@ -2,7 +2,7 @@
 
 Focused interface requirements for binding an authorized key and exact signing input, declaring enforcement capabilities, and reconciling a lost result in experimental signing APIs.
 
-**Draft 17, a working proposal.**
+**Draft 18, a working proposal.**
 
 [Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) contains replayable positive and negative synthetic vectors, [host cases](host-cases.json) replay the host mapping, [origin cases](origin-cases.json) replay a proposed same-client browser origin gate, and [remote cases](remote-cases.json) replay a proposed remote-key execution boundary.
 
