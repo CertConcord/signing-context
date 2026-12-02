@@ -234,7 +234,10 @@
       "id": "browser-reserved-without-retention-evidence-rejected",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"attestedOperationRetention": 0},
+      "hostPatch": {"attestedOperationRetention": 0,
+        "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 0, "verified": true}
+        ]},
       "claim": "same-client-origin-recovery",
       "expect": "rejected"
     },
@@ -253,7 +256,10 @@
       "id": "browser-reserved-retention-above-unsigned-long-rejected",
       "kind": "claim",
       "host": "v6b",
-      "hostPatch": {"attestedOperationRetention": 4294967296},
+      "hostPatch": {"attestedOperationRetention": 4294967296,
+        "attestedKeyRetentions": [
+          {"rpId": "sign.example", "credentialId": "credential-A", "keyHandle": "key-handle-A", "retention": 4294967296, "verified": true}
+        ]},
       "claim": "same-client-origin-recovery",
       "expect": "rejected"
     },
