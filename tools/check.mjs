@@ -7,7 +7,7 @@ import {replayHostCases} from './hosts.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const json=p=>JSON.parse(readFileSync(join(root,p),'utf8'));
 assert.equal(json('draft.json').stable,false);
-assert.equal(json('draft.json').edition,'draft-10');
+assert.equal(json('draft.json').edition,'draft-11');
 assert.equal(json('package.json').private,true);
 const caseCount=replayCases(json('cases.json'));
 const hostCount=replayHostCases(json('host-cases.json'));
