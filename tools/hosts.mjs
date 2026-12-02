@@ -37,10 +37,11 @@ export function admittedClaims(host) {
     // execution-boundary evidence; these fixture booleans are not published WebKit fields.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);
     if (admitted.has('raw-signing') && typeof host.keyId === 'string' && host.keyId.length > 0 &&
-        positiveInteger(host.operationRetention) && host.statusLookup === true &&
+        validRemoteRetention(host.operationRetention) && host.statusLookup === true &&
         host.verifiedOriginIsolation === true && host.verifiedResolvedKey === true &&
         host.verifiedAlgorithmInput === true && host.verifiedDurableDispatch === true &&
         host.verifiedNoReinvoke === true && host.verifiedOutcomeBinding === true &&
+        host.verifiedClockRetention === true &&
         host.verifiedLookup === true &&
         host.verifiedTombstone === true)
       admitted.add('same-operation-recovery');
@@ -50,6 +51,10 @@ export function admittedClaims(host) {
 
 function positiveInteger(value) {
   return Number.isSafeInteger(value) && value > 0;
+}
+
+function validRemoteRetention(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 0xffffffff;
 }
 
 function validRawArgs(value) {
