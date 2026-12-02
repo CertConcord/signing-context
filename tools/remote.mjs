@@ -23,6 +23,17 @@ function sameSignRequest(request, record) {
     isDeepStrictEqual(request.algorithm, record.algorithm);
 }
 
+function matchesOutcome(evidence, record, origin, operationId) {
+  return evidence.signatureVerified === true &&
+    evidence.origin === origin && evidence.operationId === operationId &&
+    evidence.keyId === record.keyId && evidence.provider === record.provider &&
+    evidence.keyIdentity === record.keyIdentity &&
+    isDeepStrictEqual(evidence.algorithm, record.algorithm) &&
+    validBytes(evidence.data) &&
+    Buffer.from(evidence.data).equals(Buffer.from(record.data)) &&
+    typeof evidence.signature === 'string' && /^[0-9a-f]{64}$/.test(evidence.signature);
+}
+
 function syntheticSignature(record) {
   return createHash('sha256').update(JSON.stringify([
     record.provider, record.keyIdentity, record.algorithm,
@@ -130,11 +141,28 @@ export function replayRemoteCases(corpus) {
                 admitted.phase = 'unresolved';
                 state = 'lost';
               } else {
-                admitted.signature = syntheticSignature(admitted);
-                admitted.phase = 'completed';
-                if (firstSignature === undefined) firstSignature = admitted.signature;
-                if (step.lost === true) state = 'lost';
-                else { state = 'completed'; pageSignature = admitted.signature; }
+                const evidence = {
+                  authenticated: true, signatureVerified: true,
+                  origin, operationId: request.operationId,
+                  keyId: admitted.keyId, provider: admitted.provider,
+                  keyIdentity: admitted.keyIdentity,
+                  algorithm: structuredClone(admitted.algorithm), data: [...admitted.data],
+                  signature: syntheticSignature(admitted),
+                  ...structuredClone(step.outcomeEvidencePatch ?? {})
+                };
+                if (evidence.authenticated !== true) {
+                  admitted.phase = 'unresolved';
+                  state = 'unauthenticated-outcome';
+                } else if (!matchesOutcome(evidence, admitted, origin, request.operationId)) {
+                  admitted.phase = 'unresolved';
+                  state = 'outcome-mismatch';
+                } else {
+                  admitted.signature = evidence.signature;
+                  admitted.phase = 'completed';
+                  if (firstSignature === undefined) firstSignature = admitted.signature;
+                  if (step.lost === true) state = 'lost';
+                  else { state = 'completed'; pageSignature = admitted.signature; }
+                }
               }
             }
           }

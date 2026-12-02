@@ -1,4 +1,4 @@
-# Protected Signing Operation Context — draft 14
+# Protected Signing Operation Context — draft 15
 
 Status: a focused, opt-in amendment proposal for experimental signing interfaces, with a synthetic reference model that replays its rules.
 
@@ -46,6 +46,8 @@ For the proposed WebAuthn amendment, verified attested `op-retention` and an aut
 The narrower same-client origin recovery declaration additionally identifies a trustworthy browser caller-origin source, an RP-issued and independently verified challenge, durable pre-dispatch reservation for the selected credential and exact input, and an output gate on both status and same-ID sign retry. The synthetic `webauthn-sign-v6-browser-reserved` host declares those properties alongside verified signing-key attestation of a positive `op-retention` value; an assertion alone does not verify that retention policy. A missing property rejects the declaration. Its scope ends when that browser client's binding record is lost and does not extend to another client or a synced credential.
 
 For the Remote CryptoKeys amendment, `keyId`, `operationRetention` and status lookup describe proposed interface availability. A same-operation recovery declaration additionally needs independently verified execution-boundary evidence that the browser origin, effective provider and key identity, normalized algorithm including parameters, exact input, durable pre-dispatch marker, one-invocation rule, scoped result lookup and spent tombstone are enforced together. The synthetic host-mapping fixture represents each verified premise separately; these fixtures are not WebKit API fields or a platform attestation mechanism. Published Remote CryptoKeys fields alone leave the recovery claim rejected.
+
+The Remote CryptoKeys recovery declaration also requires independently verified binding of a completed outcome to its reserved origin, operation ID, resolved provider and key, normalized algorithm, exact input and validated signature. The synthetic `verifiedOutcomeBinding` host premise represents that check separately from invocation, durable dispatch and scoped lookup.
 
 For a CSC credential, a current authoritative `key/status: disabled` means that key is unavailable for a new protected operation or a reserved operation not yet dispatched. The service must check the effective status again at the key-invoking boundary, even if an earlier capability declaration showed `enabled`. A change after dispatch does not establish non-execution or permit a same-ID retry to invoke another key; the original operation remains unresolved until its authenticated outcome is known.
 
@@ -181,6 +183,8 @@ A remote handle with `keyId`, `operationRetention` and status lookup describes t
 A process loss after durable reservation but before the dispatch marker leaves a reserved record with no signer invocation. The recovery path converts that reservation into a spent tombstone. A status query returns `unknown`, and a same-ID retry cannot dispatch; a fresh ID can start a separate operation. The synthetic `crashBeforeDispatch` fixture checks this gap on both sides of a restart. The dispatch marker must be durably written before any external call for its absence to prove non-execution.
 
 A crash after the durable dispatch marker but before an observed external call leaves the original operation unresolved. The platform cannot infer from a missing local response that the signer was not called, so status and same-ID retry cannot release a signature or dispatch another call. The synthetic `crashAfterDispatchMarker` fixture checks the retained marker, restart, expiry and zero observed signer calls.
+
+Before marking a remote operation completed, the platform authenticates the returned outcome and verifies its association with the original reservation and the signature under the resolved key. A missing or contradictory origin, operation ID, provider/key, algorithm, exact input or signature verification leaves the dispatch unresolved, with no result disclosure or second invocation. The synthetic `outcomeEvidencePatch` fixture varies these independently verified associations; its booleans and fields are model premises rather than Remote CryptoKeys or Web Crypto API members.
 
 ### 6.3 Security and privacy requirements
 
