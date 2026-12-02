@@ -2,9 +2,9 @@
 
 Focused interface requirements for binding an authorized key and exact signing input, declaring enforcement capabilities, and reconciling a lost result in experimental signing APIs.
 
-**Draft 11, a working proposal.**
+**Draft 12, a working proposal.**
 
-[Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) contains replayable positive and negative synthetic vectors, and [host cases](host-cases.json) replay the WebAuthn and Remote CryptoKeys host mapping.
+[Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) contains replayable positive and negative synthetic vectors, [host cases](host-cases.json) replay the WebAuthn and Remote CryptoKeys host mapping, and [origin cases](origin-cases.json) replay a proposed same-client browser origin gate.
 
 This repository can be reviewed and used on its own, with its own contract, vectors and sources. The CertConcord framework selects this work through a pinned dependency and adds its own integration policy.
 
