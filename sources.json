@@ -20,6 +20,12 @@
       "bytes": 763696
     },
     {
+      "id": "webIdlUnsignedLong",
+      "url": "https://raw.githubusercontent.com/whatwg/webidl/54a5f2de6a34e27a517a49370bc07d8943b0be11/index.bs",
+      "sha256": "509e0a51d5664c904baba12afff443a110a82d492f6388a24b9fb5fc9feccee7",
+      "bytes": 694480
+    },
+    {
       "id": "webCryptoRec2017",
       "url": "https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/",
       "sha256": "55f2fc292f774c7dd0cb84e80daafd110f9109a793b555dda8a3882281bc4d86",
@@ -54,6 +60,12 @@
       "url": "https://www.rfc-editor.org/rfc/rfc8017.txt",
       "sha256": "1e72dc473d18df3fc5598cdc12795a9f18f36f1aef15abc23a55eb0d58151d11",
       "bytes": 154696
+    },
+    {
+      "id": "rfc8610",
+      "url": "https://www.rfc-editor.org/rfc/rfc8610.txt",
+      "sha256": "3713f2a50e23a2bea0a6147ad6c4433605a00c3d00a868bfa86a42b204997089",
+      "bytes": 125233
     },
     {
       "id": "rfc4055",

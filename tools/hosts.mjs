@@ -30,14 +30,14 @@ export function admittedClaims(host) {
         host.browserOriginTrusted === true && host.rpChallengeVerified === true &&
         host.durableReservation === true &&
         host.bothReleasePathsGated === true &&
-        positiveInteger(host.attestedOperationRetention) && host.statusLookup === true)
+        positiveUnsignedLong(host.attestedOperationRetention) && host.statusLookup === true)
       admitted.add('same-client-origin-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
     // Interface fields describe availability. Recovery additionally needs independently verified
     // execution-boundary evidence; these fixture booleans are not published WebKit fields.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);
     if (admitted.has('raw-signing') && typeof host.keyId === 'string' && host.keyId.length > 0 &&
-        validRemoteRetention(host.operationRetention) && host.statusLookup === true &&
+        positiveUnsignedLong(host.operationRetention) && host.statusLookup === true &&
         host.verifiedOriginIsolation === true && host.verifiedResolvedKey === true &&
         host.verifiedAlgorithmInput === true && host.verifiedDurableDispatch === true &&
         host.verifiedNoReinvoke === true && host.verifiedOutcomeBinding === true &&
@@ -49,11 +49,7 @@ export function admittedClaims(host) {
   return admitted;
 }
 
-function positiveInteger(value) {
-  return Number.isSafeInteger(value) && value > 0;
-}
-
-function validRemoteRetention(value) {
+function positiveUnsignedLong(value) {
   return Number.isInteger(value) && value >= 1 && value <= 0xffffffff;
 }
 
@@ -114,10 +110,21 @@ const validOperationId = value => typeof value === 'string' && /^(?:[0-9a-f]{2})
 function runAmendedBoundary(vector, base) {
   const records = new Map();
   const tombstones = new Set();
+  // Verified per-key attestation is separate from every signInputs request.
+  const {attestedKeyRetentions: baseAttestations, ...baseRequest} = base;
+  const attestations = Object.hasOwn(vector, 'attestedKeyRetentions') ?
+    vector.attestedKeyRetentions : baseAttestations;
+  function selectedRetention(request) {
+    if (!Array.isArray(attestations)) return null;
+    const matches = attestations.filter(item => item?.requester === request.requester &&
+      item.credentialId === request.credentialId && item.kh === request.kh);
+    return matches.length === 1 && matches[0].verified === true &&
+      positiveUnsignedLong(matches[0].retention) ? matches[0].retention : null;
+  }
   let now = 0;
   let invocations = 0;
   for (const step of vector.steps) {
-    const request = {...base, ...structuredClone(step.requestPatch ?? {})};
+    const request = {...baseRequest, ...structuredClone(step.requestPatch ?? {})};
     const scoped = request.requesterAuthenticated === true &&
       typeof request.requester === 'string' && request.requester.length > 0 &&
       typeof request.credentialId === 'string' && request.credentialId.length > 0;
@@ -134,13 +141,18 @@ function runAmendedBoundary(vector, base) {
           if (record) actual = record.kh === request.kh && record.tbs === request.tbs &&
             sameOptionalArgs(record, request) ? 'completed' : 'op-collision';
           else {
-            invocations++;
-            const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
-            const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
-              ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
-            records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
-              expiresAt: now + request.retention});
-            actual = 'completed';
+            const retention = selectedRetention(request);
+            if (retention === null) actual = 'invalid-retention';
+            else if (!Number.isSafeInteger(now + retention)) actual = 'deadline-unrepresentable';
+            else {
+              invocations++;
+              const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
+              const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
+                ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
+              records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
+                expiresAt: now + retention});
+              actual = 'completed';
+            }
           }
         }
         if (actual === 'completed' && step.lost === true) actual = 'lost';
@@ -153,8 +165,10 @@ function runAmendedBoundary(vector, base) {
         }
         break;
       case 'advance':
+        assert(Number.isSafeInteger(step.now) && step.now >= now,
+          `${vector.id}: trusted time must advance monotonically`);
         now = step.now;
-        for (const [k, r] of records) if (now > r.expiresAt) { records.delete(k); tombstones.add(k); }
+        for (const [k, r] of records) if (now >= r.expiresAt) { records.delete(k); tombstones.add(k); }
         actual = 'time-advanced';
         break;
       default: throw new Error(`Unknown boundary action ${step.action}`);
