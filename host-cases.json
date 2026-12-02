@@ -356,6 +356,19 @@
       "expect": "input-mismatch"
     },
     {
+      "id": "v6-outcome-authenticated-args-contradict-omission",
+      "kind": "outcome",
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "rawArgsBindingVerified": true,
+          "authenticatedArgs": [160]
+        }
+      },
+      "expect": "input-mismatch"
+    },
+    {
       "id": "v6-outcome-other-key-handle",
       "kind": "outcome",
       "outcomePatch": {

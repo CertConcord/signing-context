@@ -69,6 +69,10 @@ export function verifyWebauthnOutcome(op, outcome) {
   // Ordinary signature verification with locally supplied COSE arguments does not establish
   // which raw CBOR bytes reached the signer. These synthetic fields represent separately
   // verified, signer-authenticated evidence identifying the exact bytes.
+  if (!Object.hasOwn(op, 'args') &&
+      outcome.verifiedWith?.rawArgsBindingVerified === true &&
+      Object.hasOwn(outcome.verifiedWith, 'authenticatedArgs'))
+    return 'input-mismatch';
   if (Object.hasOwn(op, 'args') &&
       (outcome.verifiedWith?.rawArgsBindingVerified !== true ||
        !validRawArgs(outcome.verifiedWith?.authenticatedArgs) ||
