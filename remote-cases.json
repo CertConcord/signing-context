@@ -1,5 +1,6 @@
 {
   "format": "synthetic-remote-key-boundary-v1",
+  "operationRetention": 600,
   "baseOrigin": "https://sign.example",
   "baseRequest": {
     "keyId": "platform-key-1",
@@ -294,7 +295,7 @@
       "id": "unresolved-dispatch-remains-unresolved-after-retention-clock",
       "steps": [
         {"action": "sign", "outcomeUnknown": true, "expect": "lost"},
-        {"action": "expire", "expect": "unresolved"},
+        {"action": "advance", "now": 601, "expect": "time-advanced"},
         {"action": "restart", "expect": "restarted"},
         {"action": "status", "expect": "unresolved"},
         {"action": "sign", "expect": "unresolved"}
@@ -324,7 +325,7 @@
         {"action": "restart", "expect": "restarted"},
         {"action": "status", "expect": "unresolved"},
         {"action": "sign", "expect": "unresolved"},
-        {"action": "expire", "expect": "unresolved"},
+        {"action": "advance", "now": 601, "expect": "time-advanced"},
         {"action": "status", "expect": "unresolved"}
       ],
       "invocations": 0
@@ -333,8 +334,11 @@
       "id": "expired-result-retains-spent-operation-id",
       "steps": [
         {"action": "sign", "expect": "completed", "exposes": true},
-        {"action": "expire", "expect": "expired"},
+        {"action": "inspectResult", "expect": "completed:retained"},
+        {"action": "advance", "now": 601, "expect": "time-advanced"},
+        {"action": "inspectResult", "expect": "spent:erased"},
         {"action": "restart", "expect": "restarted"},
+        {"action": "inspectResult", "expect": "spent:erased"},
         {"action": "status", "expect": "unknown"},
         {"action": "sign", "expect": "op-spent"}
       ],
@@ -347,6 +351,90 @@
         {"action": "sign", "requestPatch": {"operationId": "ffeeddccbbaa99887766554433221100"}, "expect": "completed", "exposes": true}
       ],
       "invocations": 2
+    },
+    {
+      "id": "completed-result-retained-until-fixed-deadline",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "advance", "now": 599, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "sign", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 600, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "restart-and-retry-do-not-extend-result-deadline",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "advance", "now": 400, "expect": "time-advanced"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "sign", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 599, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 600, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "status-reads-trusted-time-before-disclosing-retained-result",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "restart", "expect": "restarted"},
+        {"action": "status", "clockNow": 599, "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "status", "clockNow": 600, "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "late-authenticated-completion-starts-retention-clock",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "outcomeAt": 100, "lost": true, "expect": "lost"},
+        {"action": "advance", "now": 699, "expect": "time-advanced"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 700, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "unavailable-clock-withholds-result-until-trusted-recovery",
+      "expectedSignatureHex": "c9896df197dcee2f20034d15cfcbc1caf16e4caa31b8b9ef29dac6c4977738da",
+      "steps": [
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "clockUnavailable", "expect": "clock-unavailable"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "clock-unavailable"},
+        {"action": "clockRecovered", "now": 599, "expect": "clock-recovered"},
+        {"action": "status", "expect": "completed", "exposes": true, "matchesOriginalSignature": true},
+        {"action": "advance", "now": 600, "expect": "time-advanced"},
+        {"action": "status", "expect": "unknown"}
+      ],
+      "invocations": 1
+    },
+    {
+      "id": "backward-clock-cannot-extend-or-disclose-result",
+      "steps": [
+        {"action": "advance", "now": 50, "expect": "time-advanced"},
+        {"action": "sign", "lost": true, "expect": "lost"},
+        {"action": "clockUnavailable", "expect": "clock-unavailable"},
+        {"action": "clockRecovered", "now": 49, "expect": "clock-unavailable"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "clockRecovered", "now": 650, "expect": "clock-recovered"},
+        {"action": "status", "expect": "unknown"},
+        {"action": "sign", "expect": "op-spent"}
+      ],
+      "invocations": 1
     },
     {
       "id": "malformed-operation-id-does-not-dispatch",

@@ -45,11 +45,24 @@ function syntheticSignature(record) {
 // supplied independently of the caller's request. It is not a WebKit implementation.
 export function replayRemoteCases(corpus) {
   assert.equal(corpus.format, 'synthetic-remote-key-boundary-v1');
+  assert(Number.isSafeInteger(corpus.operationRetention) && corpus.operationRetention > 0);
   assert.equal(new Set(corpus.cases.map(x => x.id)).size, corpus.cases.length);
   for (const vector of corpus.cases) {
     const records = new Map();
     let selection = structuredClone(corpus.baseSelection);
+    let now = 0;
+    let clockAvailable = true;
     let invocations = 0;
+    function expireCompleted() {
+      for (const entry of records.values()) {
+        if (entry.phase === 'completed' && now >= entry.resultDeadline) {
+          entry.phase = 'spent';
+          entry.signature = null;
+          entry.completedAt = null;
+          entry.resultDeadline = null;
+        }
+      }
+    }
     for (const step of vector.steps) {
       const origin = Object.hasOwn(step, 'browserOrigin') ?
         step.browserOrigin : corpus.baseOrigin;
@@ -59,6 +72,15 @@ export function replayRemoteCases(corpus) {
       const record = records.get(recordKey);
       let state;
       let pageSignature = null;
+      if ((step.action === 'status' || step.action === 'sign') && clockAvailable) {
+        const observedTime = Object.hasOwn(step, 'clockNow') ? step.clockNow : now;
+        if (!Number.isSafeInteger(observedTime) || observedTime < now)
+          clockAvailable = false;
+        else {
+          now = observedTime;
+          expireCompleted();
+        }
+      }
       if (step.action === 'changeSelection') {
         selection = {...selection, ...structuredClone(step.selectionPatch)};
         state = 'selection-changed';
@@ -67,17 +89,32 @@ export function replayRemoteCases(corpus) {
         for (const entry of records.values())
           if (entry.phase === 'reserved') entry.phase = 'spent';
         state = 'restarted';
+      } else if (step.action === 'advance') {
+        if (!clockAvailable || !Number.isSafeInteger(step.now) || step.now < now) {
+          clockAvailable = false;
+          state = 'clock-unavailable';
+        } else {
+          now = step.now;
+          expireCompleted();
+          state = 'time-advanced';
+        }
+      } else if (step.action === 'clockUnavailable') {
+        clockAvailable = false;
+        state = 'clock-unavailable';
+      } else if (step.action === 'clockRecovered') {
+        if (!Number.isSafeInteger(step.now) || step.now < now) {
+          clockAvailable = false;
+          state = 'clock-unavailable';
+        } else {
+          now = step.now;
+          clockAvailable = true;
+          expireCompleted();
+          state = 'clock-recovered';
+        }
       } else if (step.action === 'inspectPhase') {
         state = record?.phase ?? 'absent';
-      } else if (step.action === 'expire') {
-        assert(record, `${vector.id}: no operation to expire`);
-        if (record.phase === 'unresolved' || record.phase === 'dispatched')
-          state = 'unresolved';
-        else {
-          record.phase = 'spent';
-          record.signature = null;
-          state = 'expired';
-        }
+      } else if (step.action === 'inspectResult') {
+        state = record ? `${record.phase}:${record.signature === null ? 'erased' : 'retained'}` : 'absent';
       } else if (step.action === 'status' || step.action === 'sign') {
         if (typeof origin !== 'string' || origin.length === 0 ||
             !validOperationId(request.operationId) ||
@@ -85,6 +122,8 @@ export function replayRemoteCases(corpus) {
             (step.action === 'sign' &&
               (!validBytes(request.data) || !validAlgorithm(request.algorithm))))
           state = 'invalid-request';
+        else if (!clockAvailable)
+          state = step.action === 'status' ? 'unknown' : 'clock-unavailable';
         else if (!Array.isArray(selection.allowedOrigins) ||
                  !selection.allowedOrigins.includes(origin))
           state = step.action === 'status' ? 'unknown' : 'denied';
@@ -106,6 +145,8 @@ export function replayRemoteCases(corpus) {
             pageSignature = record.signature;
           }
         } else if (step.action === 'status') state = 'unknown';
+        else if (!Number.isSafeInteger(now + corpus.operationRetention))
+          state = 'clock-unavailable';
         else {
           // Resolve the effective provider/key, algorithm and bytes before any invocation.
           const admitted = {
@@ -140,26 +181,40 @@ export function replayRemoteCases(corpus) {
                 admitted.phase = 'unresolved';
                 state = 'lost';
               } else {
-                const evidence = {
-                  authenticated: true, signatureVerified: true,
-                  origin, operationId: request.operationId,
-                  keyId: admitted.keyId, provider: admitted.provider,
-                  keyIdentity: admitted.keyIdentity,
-                  algorithm: structuredClone(admitted.algorithm), data: [...admitted.data],
-                  signature: syntheticSignature(admitted),
-                  ...structuredClone(step.outcomeEvidencePatch ?? {})
-                };
-                if (evidence.authenticated !== true) {
+                const outcomeAt = Object.hasOwn(step, 'outcomeAt') ? step.outcomeAt : now;
+                if (!Number.isSafeInteger(outcomeAt) || outcomeAt < now) {
+                  clockAvailable = false;
                   admitted.phase = 'unresolved';
-                  state = 'unauthenticated-outcome';
-                } else if (!matchesOutcome(evidence, admitted, origin, request.operationId)) {
-                  admitted.phase = 'unresolved';
-                  state = 'outcome-mismatch';
+                  state = 'clock-unavailable';
                 } else {
-                  admitted.signature = evidence.signature;
-                  admitted.phase = 'completed';
-                  if (step.lost === true) state = 'lost';
-                  else { state = 'completed'; pageSignature = admitted.signature; }
+                  now = outcomeAt;
+                  expireCompleted();
+                  const evidence = {
+                    authenticated: true, signatureVerified: true,
+                    origin, operationId: request.operationId,
+                    keyId: admitted.keyId, provider: admitted.provider,
+                    keyIdentity: admitted.keyIdentity,
+                    algorithm: structuredClone(admitted.algorithm), data: [...admitted.data],
+                    signature: syntheticSignature(admitted),
+                    ...structuredClone(step.outcomeEvidencePatch ?? {})
+                  };
+                  if (evidence.authenticated !== true) {
+                    admitted.phase = 'unresolved';
+                    state = 'unauthenticated-outcome';
+                  } else if (!matchesOutcome(evidence, admitted, origin, request.operationId)) {
+                    admitted.phase = 'unresolved';
+                    state = 'outcome-mismatch';
+                  } else if (!Number.isSafeInteger(now + corpus.operationRetention)) {
+                    admitted.phase = 'unresolved';
+                    state = 'clock-unavailable';
+                  } else {
+                    admitted.signature = evidence.signature;
+                    admitted.completedAt = now;
+                    admitted.resultDeadline = now + corpus.operationRetention;
+                    admitted.phase = 'completed';
+                    if (step.lost === true) state = 'lost';
+                    else { state = 'completed'; pageSignature = admitted.signature; }
+                  }
                 }
               }
             }

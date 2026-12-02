@@ -90,6 +90,7 @@
       "verifiedDurableDispatch": true,
       "verifiedNoReinvoke": true,
       "verifiedOutcomeBinding": true,
+      "verifiedClockRetention": true,
       "verifiedLookup": true,
       "verifiedTombstone": true
     }
@@ -775,6 +776,22 @@
       "kind": "claim",
       "host": "rckaVerified",
       "hostPatch": {"verifiedOutcomeBinding": null},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-unverified-retention-clock-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedClockRetention": false},
+      "claim": "same-operation-recovery",
+      "expect": "rejected"
+    },
+    {
+      "id": "amended-rck-missing-retention-clock-evidence-rejected",
+      "kind": "claim",
+      "host": "rckaVerified",
+      "hostPatch": {"verifiedClockRetention": null},
       "claim": "same-operation-recovery",
       "expect": "rejected"
     },
