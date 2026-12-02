@@ -281,10 +281,44 @@
         "verifiedWith": {
           "keyHandle": "key-handle-A",
           "tbs": "tbs-01",
-          "args": [160]
+          "args": [160],
+          "rawArgsBindingVerified": true,
+          "authenticatedArgs": [160]
         }
       },
       "expect": "linked"
+    },
+    {
+      "id": "v6-outcome-local-args-verification-without-raw-binding",
+      "kind": "outcome",
+      "operationPatch": {
+        "args": [160]
+      },
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "args": [160]
+        }
+      },
+      "expect": "args-binding-unproven"
+    },
+    {
+      "id": "v6-outcome-raw-binding-evidence-for-other-bytes",
+      "kind": "outcome",
+      "operationPatch": {
+        "args": [160]
+      },
+      "outcomePatch": {
+        "verifiedWith": {
+          "keyHandle": "key-handle-A",
+          "tbs": "tbs-01",
+          "args": [160],
+          "rawArgsBindingVerified": true,
+          "authenticatedArgs": [161, 1, 1]
+        }
+      },
+      "expect": "args-binding-unproven"
     },
     {
       "id": "v6-outcome-other-additional-args",
@@ -525,11 +559,11 @@
       "expect": "admitted"
     },
     {
-      "id": "amended-v6-same-operation-recovery-admitted",
+      "id": "amended-v6-rp-scoped-status-does-not-admit-recovery",
       "kind": "claim",
       "host": "v6a",
       "claim": "same-operation-recovery",
-      "expect": "admitted"
+      "expect": "rejected"
     },
     {
       "id": "amended-v6-without-attested-retention-rejected",
@@ -663,6 +697,20 @@
         "assertionVerified": false
       },
       "expect": "unauthenticated-result"
+    },
+    {
+      "id": "amended-v6-other-eligible-origin-rejected-by-rp",
+      "kind": "outcome",
+      "operationPatch": {
+        "challenge": "fresh-status-challenge",
+        "operationId": "00112233445566778899aabbccddeeff"
+      },
+      "outcomePatch": {
+        "origin": "https://other.sign.example",
+        "challenge": "fresh-status-challenge",
+        "authDataOp": "00112233445566778899aabbccddeeff"
+      },
+      "expect": "scope-mismatch"
     },
     {
       "id": "amended-boundary-binds-op-at-first-invocation",
@@ -922,6 +970,32 @@
       "invocations": 1
     },
     {
+      "id": "amended-boundary-same-rp-other-origin-sees-signature",
+      "kind": "boundary",
+      "steps": [
+        {
+          "action": "sign",
+          "lost": true,
+          "expect": "lost"
+        },
+        {
+          "action": "status",
+          "requestPatch": {
+            "origin": "https://other.sign.example"
+          },
+          "expect": "completed:sig:key-handle-A:tbs-01"
+        },
+        {
+          "action": "sign",
+          "requestPatch": {
+            "origin": "https://other.sign.example"
+          },
+          "expect": "completed"
+        }
+      ],
+      "invocations": 1
+    },
+    {
       "id": "amended-boundary-retention-ends-in-spent-tombstone",
       "kind": "boundary",
       "steps": [
@@ -979,6 +1053,7 @@
   "amendedBoundary": {
     "requester": "rp:sign.example",
     "requesterAuthenticated": true,
+    "origin": "https://sign.example",
     "credentialId": "credential-A",
     "op": "00112233445566778899aabbccddeeff",
     "kh": "key-handle-A",

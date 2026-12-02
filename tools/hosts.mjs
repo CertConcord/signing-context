@@ -20,10 +20,9 @@ export function admittedClaims(host) {
   } else if (host.kind === 'remote-cryptokeys') {
     if (Array.isArray(host.usages) && host.usages.includes('sign')) admitted.add('raw-signing');
   } else if (host.kind === 'webauthn-sign-v6-amended') {
-    // Proposed amendment (draft section 6): attested op retention and authenticated status lookup.
+    // The proposed record avoids a second invocation within one credential and RP ID.
+    // Another eligible origin under that RP ID can receive its status result before RP verification.
     for (const claim of admittedClaims({...host, kind: 'webauthn-sign-v6'})) admitted.add(claim);
-    if (admitted.has('fixed-key-policy') && positiveInteger(host.attestedOperationRetention) &&
-        host.statusLookup === true) admitted.add('same-operation-recovery');
   } else if (host.kind === 'remote-cryptokeys-amended') {
     // Proposed amendment: operationId binding and status lookup; no attestation channel exists.
     for (const claim of admittedClaims({...host, kind: 'remote-cryptokeys'})) admitted.add(claim);
@@ -67,6 +66,14 @@ export function verifyWebauthnOutcome(op, outcome) {
   if (outcome.verifiedWith?.keyHandle !== op.keyHandle ||
       outcome.verifiedWith?.tbs !== op.tbs ||
       !sameOptionalArgs(op, outcome.verifiedWith ?? {})) return 'input-mismatch';
+  // Ordinary signature verification with locally supplied COSE arguments does not establish
+  // which raw CBOR bytes reached the signer. These synthetic fields represent separately
+  // verified, signer-authenticated evidence identifying the exact bytes.
+  if (Object.hasOwn(op, 'args') &&
+      (outcome.verifiedWith?.rawArgsBindingVerified !== true ||
+       !validRawArgs(outcome.verifiedWith?.authenticatedArgs) ||
+       !Buffer.from(op.args).equals(Buffer.from(outcome.verifiedWith.authenticatedArgs))))
+    return 'args-binding-unproven';
   if (outcome.flags?.up !== true || (op.keyPolicy?.uv === true && outcome.flags?.uv !== true))
     return 'policy-unmet';
   // Amended host: the authenticator echoes the bound op in the signed authenticator data.
@@ -78,7 +85,8 @@ export function verifyWebauthnOutcome(op, outcome) {
 const validOperationId = value => typeof value === 'string' && /^(?:[0-9a-f]{2}){16,64}$/.test(value);
 
 // Proposed key-boundary behavior for an amended host: one authenticated requester and credential
-// scope binds an operation ID, key handle and exact input bytes; status never invokes the key.
+// scope binds an operation ID, key handle and exact input bytes within credential and RP ID.
+// The observed origin is not a trusted authenticator input, so status never filters on it.
 function runAmendedBoundary(vector, base) {
   const records = new Map();
   const tombstones = new Set();
