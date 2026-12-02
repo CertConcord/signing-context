@@ -54,7 +54,11 @@ export function replayRemoteCases(corpus) {
         state = 'selection-changed';
       } else if (step.action === 'restart') {
         // The operation records and consumed dispatch markers are durable platform state.
+        for (const entry of records.values())
+          if (entry.phase === 'reserved') entry.phase = 'spent';
         state = 'restarted';
+      } else if (step.action === 'inspectPhase') {
+        state = record?.phase ?? 'absent';
       } else if (step.action === 'expire') {
         assert(record, `${vector.id}: no operation to expire`);
         if (record.phase === 'unresolved' || record.phase === 'dispatched')
@@ -81,7 +85,10 @@ export function replayRemoteCases(corpus) {
             state = step.action === 'status' ? 'unknown' : 'key-changed';
           else if (step.action === 'sign' && !sameSignRequest(request, record))
             state = 'op-collision';
-          else if (record.phase === 'unresolved') state = 'unresolved';
+          else if (record.phase === 'reserved')
+            state = step.action === 'status' ? 'unknown' : 'op-spent';
+          else if (record.phase === 'dispatched' || record.phase === 'unresolved')
+            state = 'unresolved';
           else if (record.phase === 'spent')
             state = step.action === 'status' ? 'unknown' : 'op-spent';
           else {
@@ -103,7 +110,8 @@ export function replayRemoteCases(corpus) {
             ? step.beforeInvokeAlgorithm : request.algorithm);
           const atInvokeData = structuredClone(Object.hasOwn(step, 'beforeInvokeData')
             ? step.beforeInvokeData : request.data);
-          if (!Array.isArray(atInvoke.allowedOrigins) ||
+          if (step.crashBeforeDispatch === true) state = 'lost';
+          else if (!Array.isArray(atInvoke.allowedOrigins) ||
               !atInvoke.allowedOrigins.includes(origin) ||
               !validResolvedKey(atInvoke) || !sameKey(atInvoke, admitted) ||
               atInvoke.keyId !== admitted.keyId ||
@@ -115,16 +123,19 @@ export function replayRemoteCases(corpus) {
           } else {
             // Write the dispatch marker before calling the external signer.
             admitted.phase = 'dispatched';
-            invocations++;
-            if (step.outcomeUnknown === true) {
-              admitted.phase = 'unresolved';
-              state = 'lost';
-            } else {
-              admitted.signature = syntheticSignature(admitted);
-              admitted.phase = 'completed';
-              if (firstSignature === undefined) firstSignature = admitted.signature;
-              if (step.lost === true) state = 'lost';
-              else { state = 'completed'; pageSignature = admitted.signature; }
+            if (step.crashAfterDispatchMarker === true) state = 'lost';
+            else {
+              invocations++;
+              if (step.outcomeUnknown === true) {
+                admitted.phase = 'unresolved';
+                state = 'lost';
+              } else {
+                admitted.signature = syntheticSignature(admitted);
+                admitted.phase = 'completed';
+                if (firstSignature === undefined) firstSignature = admitted.signature;
+                if (step.lost === true) state = 'lost';
+                else { state = 'completed'; pageSignature = admitted.signature; }
+              }
             }
           }
         }
