@@ -88,6 +88,11 @@ function runCase(corpus, vector) {
     issuedSads: [authorization.authorizationRef], currentSad: authorization.authorizationRef,
     authorizationExpiresAt: authorization.expiresAt};
   let now = 1;
+  // Trusted state time in seconds, separate from the abstract step clock above.
+  let stateTime = Object.hasOwn(vector, 'stateTime') ? vector.stateTime : corpus.baseStateTime;
+  const algorithmPolicyConfig = {...copy(corpus.baseAlgorithmPolicy),
+    ...copy(vector.algorithmPolicyPatch ?? {})};
+  const algorithmPolicy = () => ({...algorithmPolicyConfig, stateTime});
   let invocations = 0;
   const eventOf = ref => durable.issuedSads.includes(ref) ? authorization.eventId : null;
   const bound = (left, right) => sameBoundFields(left, right, eventOf);
@@ -137,7 +142,7 @@ function runCase(corpus, vector) {
         prior.request.clientData === candidate.clientData) {
       return bound(prior.request, candidate) ? statusOf(prior) : 'collision';
     }
-    if (!supportedSigningTuple(candidate)) return 'unsupported';
+    if (!supportedSigningTuple(candidate, algorithmPolicy())) return 'unsupported';
     if (!serviceSupports(candidate)) return 'unsupported';
     if (credentialStatus !== 'enabled') return 'key-unavailable';
     const effectiveValidityPeriod = candidate.validity_period === undefined
@@ -225,7 +230,7 @@ function runCase(corpus, vector) {
         if (!record || record.status !== 'reserved') return 'invalid-transition';
         if (durable.revoked) return (record.status = 'authorization-revoked');
         if (now > durable.authorizationExpiresAt) return (record.status = 'authorization-expired');
-        if (!supportedSigningTuple(record.request)) return (record.status = 'service-unavailable');
+        if (!supportedSigningTuple(record.request, algorithmPolicy())) return (record.status = 'service-unavailable');
         if (!serviceSupports(record.request)) return (record.status = 'service-unavailable');
         if (credentialStatus !== 'enabled') return (record.status = 'key-unavailable');
         {
@@ -233,7 +238,7 @@ function runCase(corpus, vector) {
           const selected = {...resolvedSelection, ...copy(step.effectiveSelectionPatch ?? {})};
           if (effective.clientData !== record.request.clientData ||
               !bound(effective, record.request) ||
-              !supportedSigningTuple(effective) ||
+              !supportedSigningTuple(effective, algorithmPolicy()) ||
               !isDeepStrictEqual(selected, record.selection)) return (record.status = 'boundary-mismatch');
           if (!selectedKeyEvidencePermits(effective, selectedKeyEvidence, selected))
             return (record.status = 'key-incompatible');
@@ -323,6 +328,9 @@ function runCase(corpus, vector) {
         durable.currentSad = step.newRef;
         return 'renewed';
       }
+      case 'setStateTime':
+        stateTime = step.stateTime;
+        return 'state-time-set';
       case 'advance':
         now = step.now;
         if (record?.status === 'completed' && now > record.resultAvailableUntil) {

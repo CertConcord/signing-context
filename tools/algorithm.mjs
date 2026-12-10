@@ -13,6 +13,22 @@ const hashOidByDer = new Map([
 const mgf1OidDer = '2a864886f70d010108';
 const rsaEncryptionOid = '1.2.840.113549.1.1.1';
 const pssOid = '1.2.840.113549.1.1.10';
+// RFC 9881 section 2: pure ML-DSA identifiers whose parameters must be absent.
+const mlDsaOids = new Set([
+  '2.16.840.1.101.3.4.3.17', // id-ml-dsa-44
+  '2.16.840.1.101.3.4.3.18', // id-ml-dsa-65
+  '2.16.840.1.101.3.4.3.19'  // id-ml-dsa-87
+]);
+// RFC 9881 Appendix D: the external mu pre-hash input of pure ML-DSA is 64 bytes.
+const externalMuLength = 64;
+
+// RSA and RSA-PSS are a named external exception for an external QTSP signer. They are
+// admitted only while trusted state time, in seconds, is strictly before the configured deadline.
+export function rsaExceptionOpen(policy) {
+  return Number.isSafeInteger(policy?.stateTime) &&
+    Number.isSafeInteger(policy?.rsaExceptionDeadline) && policy.rsaExceptionDeadline > 0 &&
+    policy.stateTime < policy.rsaExceptionDeadline;
+}
 
 export function canonicalBytes(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > 8192) return null;
@@ -120,10 +136,16 @@ function pssFitsModulus(params, modulusBits) {
   return encodedLength >= BigInt(hashLength) + BigInt(params.saltLength) + 2n;
 }
 
-export function supportedSigningTuple(candidate) {
+export function supportedSigningTuple(candidate, policy) {
   if (!Array.isArray(candidate.hashes) || candidate.hashes.length !== 1) return false;
   const digest = canonicalBytes(candidate.hashes[0]);
   if (!digest) return false;
+  if (mlDsaOids.has(candidate.signAlgo)) {
+    // The external mu input fixes its own hash, so a supplied hashAlgorithmOID contradicts it.
+    return candidate.signAlgoParams == null &&
+      !Object.hasOwn(candidate, 'hashAlgorithmOID') && digest.length === externalMuLength;
+  }
+  if (!rsaExceptionOpen(policy)) return false;
   let hashOid;
   if (candidate.signAlgo === rsaEncryptionOid &&
       candidate.signAlgoParams == null) {
@@ -155,6 +177,11 @@ export function selectedKeyEvidencePermits(candidate, evidence, selection) {
   const keyAlgos = evidence.keyAlgos;
   const spkiAlgorithm = evidence.certifiedSpkiAlgorithm;
   const spkiParams = evidence.certifiedSpkiParamsBase64;
+  if (mlDsaOids.has(candidate.signAlgo)) {
+    // The certified key must be the same ML-DSA parameter set, with parameters absent.
+    return keyAlgos.includes(candidate.signAlgo) &&
+      spkiAlgorithm === candidate.signAlgo && spkiParams === null;
+  }
   if (candidate.signAlgo === rsaEncryptionOid) {
     return keyAlgos.includes(rsaEncryptionOid) &&
       spkiAlgorithm === rsaEncryptionOid && spkiParams === 'BQA=';
