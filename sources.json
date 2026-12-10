@@ -1,5 +1,5 @@
 {
-  "reviewDate": "2026-12-02",
+  "reviewDate": "2026-12-10",
   "sources": [
     {
       "id": "rawSigningV6",
@@ -72,6 +72,12 @@
       "url": "https://www.rfc-editor.org/rfc/rfc4055.txt",
       "sha256": "b8a1ef3fb135c32aed4eee121264f3ec83a46def746c8fe68e05bd1b60324e9a",
       "bytes": 57479
+    },
+    {
+      "id": "rfc9881",
+      "url": "https://www.rfc-editor.org/rfc/rfc9881.txt",
+      "sha256": "20ae3b519bc69e32989fa6e625ab8746453eddf457e20ddbfd79d841a44237a2",
+      "bytes": 229857
     },
     {
       "id": "rfc9396",
