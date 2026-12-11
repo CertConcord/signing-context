@@ -178,8 +178,9 @@ export function selectedKeyEvidencePermits(candidate, evidence, selection) {
   const spkiAlgorithm = evidence.certifiedSpkiAlgorithm;
   const spkiParams = evidence.certifiedSpkiParamsBase64;
   if (mlDsaOids.has(candidate.signAlgo)) {
-    // The certified key must be the same ML-DSA parameter set, with parameters absent.
-    return keyAlgos.includes(candidate.signAlgo) &&
+    // The selected signer must enforce Signμ; an ML-DSA OID alone also permits ordinary Sign.
+    return evidence.externalMuSignerVerified === true &&
+      keyAlgos.includes(candidate.signAlgo) &&
       spkiAlgorithm === candidate.signAlgo && spkiParams === null;
   }
   if (candidate.signAlgo === rsaEncryptionOid) {
