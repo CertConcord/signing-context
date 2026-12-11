@@ -1767,10 +1767,35 @@
       "invocations": 1
     },
     {
-      "id": "ml-dsa-44-external-mu-completes",
+      "id": "ml-dsa-oid-without-external-mu-signer-proof-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
       "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
+      "steps": [
+        {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "key-incompatible"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "ml-dsa-external-mu-signer-proof-lost-before-dispatch",
+      "omitHashAlgorithmOID": true,
+      "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
+      "steps": [
+        {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "reserved"},
+        {"action": "changeSelectedKeyEvidence", "selectedKeyPatch": {"externalMuSignerVerified": false}, "expect": "selected-key-evidence-changed"},
+        {"action": "dispatch", "expect": "key-incompatible"},
+        {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "key-incompatible"}
+      ],
+      "invocations": 0
+    },
+    {
+      "id": "ml-dsa-44-external-mu-completes",
+      "omitHashAlgorithmOID": true,
+      "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "reserved"},
@@ -1784,7 +1809,7 @@
       "id": "ml-dsa-65-external-mu-completes",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.18"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"}, "expect": "reserved"},
@@ -1798,7 +1823,7 @@
       "id": "ml-dsa-87-external-mu-completes",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.19"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.19"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.19", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.19"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.19", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.19"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.19"}, "expect": "reserved"},
@@ -1813,7 +1838,7 @@
       "omitHashAlgorithmOID": true,
       "stateTime": 1805068801,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.18"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"}, "expect": "reserved"},
@@ -1827,7 +1852,7 @@
       "id": "ml-dsa-der-null-parameters-decline",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"], "algoParams": ["BQA="]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17", "signAlgoParams": "BQA="},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17", "signAlgoParams": "BQA="}, "expect": "unsupported"}
@@ -1838,7 +1863,7 @@
       "id": "ml-dsa-pss-parameters-decline",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.18"], "algoParams": ["MDSgDzANBglghkgBZQMEAgEFAKEcMBoGCSqGSIb3DQEBCDANBglghkgBZQMEAgEFAKIDAgEg"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18", "signAlgoParams": "MDSgDzANBglghkgBZQMEAgEFAKEcMBoGCSqGSIb3DQEBCDANBglghkgBZQMEAgEFAKIDAgEg"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18", "signAlgoParams": "MDSgDzANBglghkgBZQMEAgEFAKEcMBoGCSqGSIb3DQEBCDANBglghkgBZQMEAgEFAKIDAgEg"}, "expect": "unsupported"}
@@ -1848,7 +1873,7 @@
     {
       "id": "ml-dsa-declared-hash-oid-declines",
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.19"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.19"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.19", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.19"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.19", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.19", "hashAlgorithmOID": "2.16.840.1.101.3.4.2.3"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.19", "hashAlgorithmOID": "2.16.840.1.101.3.4.2.3"}, "expect": "unsupported"}
@@ -1859,7 +1884,7 @@
       "id": "ml-dsa-sha256-sized-input-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "unsupported"}
@@ -1870,7 +1895,7 @@
       "id": "hash-ml-dsa-oid-outside-profile",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.32"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.32"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.32", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.32"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.32", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.32"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.32"}, "expect": "unsupported"}
@@ -1881,7 +1906,7 @@
       "id": "ml-dsa-key-parameter-set-mismatch",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "key-incompatible"}
@@ -1892,7 +1917,7 @@
       "id": "ml-dsa-certified-key-with-parameters-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.18"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": "BQA="},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": "BQA="},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"}, "expect": "key-incompatible"}
@@ -1903,7 +1928,7 @@
       "id": "ml-dsa-request-on-rsa-key-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.18"]}},
-      "selectedKeyPatch": {"keyAlgos": ["1.2.840.113549.1.1.1"], "certifiedSpkiAlgorithm": "1.2.840.113549.1.1.1", "certifiedSpkiParamsBase64": "BQA="},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["1.2.840.113549.1.1.1"], "certifiedSpkiAlgorithm": "1.2.840.113549.1.1.1", "certifiedSpkiParamsBase64": "BQA="},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.18"}, "expect": "key-incompatible"}
@@ -1914,7 +1939,7 @@
       "id": "ml-dsa-reported-key-algorithm-mismatch-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "key-incompatible"}
@@ -1925,7 +1950,7 @@
       "id": "ml-dsa-certified-parameter-set-mismatch-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "key-incompatible"}
@@ -1936,7 +1961,7 @@
       "id": "ml-dsa-oversized-input-declines",
       "omitHashAlgorithmOID": true,
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A="], "signAlgo": "2.16.840.1.101.3.4.3.17"},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A="], "signAlgo": "2.16.840.1.101.3.4.3.17"}, "expect": "unsupported"}
@@ -1946,7 +1971,7 @@
     {
       "id": "ml-dsa-null-hash-oid-declines",
       "serviceInfoPatch": {"signAlgorithms": {"algos": ["2.16.840.1.101.3.4.3.17"]}},
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.17"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.17", "certifiedSpkiParamsBase64": null},
       "authorizationPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17", "hashAlgorithmOID": null},
       "steps": [
         {"action": "submit", "requestPatch": {"hashes": ["AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="], "signAlgo": "2.16.840.1.101.3.4.3.17", "hashAlgorithmOID": null}, "expect": "unsupported"}
@@ -1955,7 +1980,7 @@
     },
     {
       "id": "rsa-request-on-ml-dsa-key-declines",
-      "selectedKeyPatch": {"keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
+      "selectedKeyPatch": {"externalMuSignerVerified": true, "keyAlgos": ["2.16.840.1.101.3.4.3.18"], "certifiedSpkiAlgorithm": "2.16.840.1.101.3.4.3.18", "certifiedSpkiParamsBase64": null},
       "steps": [
         {"action": "submit", "expect": "key-incompatible"}
       ],
