@@ -2,6 +2,14 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: critical extensions
+
+- The certified key refuses a critical extension that it does not process with `unsupported-critical-extension`; keyUsage, extendedKeyUsage, basicConstraints, the key identifiers and subjectAltName are recognized, and non-critical unknown extensions stay ignored.
+- A critical basicConstraints, key identifier or subjectAltName has its value checked, and a fault gives `malformed-der`; their non-critical results do not change.
+- An explicit critical FALSE, a BOOLEAN other than 0xff, and a keyUsage named bit list with trailing zero bits give `malformed-der`, and the keyUsage rule gives `chain-malformed` for a chain issuer.
+- An extension that appears twice gives `repeated-extension`; the existing keyUsage and extendedKeyUsage results stay.
+- The new `critical-extension-cases.json` corpus has 50 vectors whose certificates were made with public test keys and prove nothing about a real issuer; the existing corpora do not change.
+
 ## Draft 01 snapshot: extended key usage
 
 - The certified key now reads extendedKeyUsage: a certificate whose list has none of id-kp-documentSigning, a caller-permitted purpose, anyExtendedKeyUsage, id-kp-emailProtection or id-kp-codeSigning (with digitalSignature or no keyUsage) gives `eku-not-document-signing`.

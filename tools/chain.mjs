@@ -3,6 +3,8 @@ import {Malformed, tlv} from './certkey.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
 import {certificateValidity, checkValidity} from './validity.mjs';
+import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString, keyUsageValue,
+  kids, readExtensions, subjectKeyIdValue} from './extensions.mjs';
 
 // Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
 // using only the parts of RFC 5280 section 6.1 that need no trust anchor. The result gives no trust decision, does not
@@ -42,25 +44,9 @@ import {certificateValidity, checkValidity} from './validity.mjs';
 //      have them equal, or the result is chain-key-identifier-mismatch.
 const MAX = 8;
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, {oid, ...set}]));
-const BASIC_CONSTRAINTS = '551d13', KEY_USAGE = '551d0f', AKI = '551d23', SKI = '551d0e';
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
-
-function kids(der, node) {
-  const out = [];
-  for (let off = node.start; off < node.end;) {const c = tlv(der, off, node.end); out.push(c); off = c.next;}
-  return out;
-}
 const raw = (der, node) => der.subarray(node.off, node.end);
 const body = (der, node) => der.subarray(node.start, node.end);
-
-// A DER BIT STRING with zero unused bits beyond its length (X.690 section 11.2).
-function bitString(der, node) {
-  const b = body(der, node);
-  need(b.length >= 1 && b[0] <= 7 && (b.length > 1 || b[0] === 0), 'bit string');
-  need(b.length === 1 || (b.at(-1) & ((1 << b[0]) - 1)) === 0, 'unused bits');
-  return b;
-}
-const bit = (b, n) => n < (b.length - 1) * 8 - b[0] && (b[1 + (n >> 3)] >> (7 - (n & 7)) & 1) === 1;
 
 // A signature BIT STRING has no unused bits.
 function signatureBits(der, node) {
@@ -90,18 +76,9 @@ function parse(der) {
   if (e) {
     const [list, ...extRest] = kids(der, e);
     need(list?.tag === 0x30 && extRest.length === 0, 'extensions');
-    for (const x of kids(der, list)) {
-      need(x.tag === 0x30, 'extension');
-      const p = kids(der, x);
-      need(p.length >= 2 && p.length <= 3 && p[0].tag === 0x06 && p.at(-1).tag === 0x04, 'extension');
-      let critical = false;
-      if (p.length === 3) {
-        need(p[1].tag === 0x01 && p[1].end - p[1].start === 1 && der[p[1].start] === 0xff, 'critical DEFAULT FALSE');
-        critical = true;
-      }
-      const id = body(der, p[0]).toString('hex');
+    for (const {id, critical, value} of readExtensions(der, list)) {
       need(!ext.has(id), 'repeated extension');
-      ext.set(id, {critical, value: p.at(-1)});
+      ext.set(id, {critical, value});
     }
   }
   return {
@@ -113,60 +90,22 @@ function parse(der) {
   };
 }
 
-// basicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER (0..MAX) OPTIONAL }
-// MAX has no bound in RFC 5280: any non-negative minimal DER INTEGER is read, and one above the chain length does
-// not restrict it.
+// The readers of extensions.mjs, with the defaults of an absent extension.
 function basicConstraints(c) {
   const x = c.ext.get(BASIC_CONSTRAINTS);
-  if (!x) return {cA: false, pathLen: null};
-  const der = c.der, seq = tlv(der, x.value.start, x.value.end);
-  need(seq.tag === 0x30 && seq.next === x.value.end, 'basicConstraints');
-  const p = kids(der, seq);
-  let k = 0, cA = false, pathLen = null;
-  if (p[k]?.tag === 0x01) {
-    need(p[k].end - p[k].start === 1 && der[p[k].start] === 0xff, 'cA DEFAULT FALSE');
-    cA = true; k++;
-  }
-  if (p[k]?.tag === 0x02) {
-    const v = body(der, p[k]);
-    need(v.length >= 1 && !(v.length > 1 && v[0] === 0 && v[1] < 0x80), 'pathLen not minimal');
-    need(v[0] < 0x80, 'pathLen negative');
-    pathLen = BigInt('0x' + v.toString('hex')); k++;
-  }
-  need(k === p.length, 'basicConstraints');
-  return {cA, pathLen};
+  return x ? basicConstraintsValue(c.der, x.value) : {cA: false, pathLen: null};
 }
 function keyUsage(c) {
   const x = c.ext.get(KEY_USAGE);
-  if (!x) return null;
-  const b = tlv(c.der, x.value.start, x.value.end);
-  need(b.tag === 0x03 && b.next === x.value.end, 'keyUsage');
-  return bitString(c.der, b);
+  return x ? keyUsageValue(c.der, x.value) : null;
 }
-
-// SubjectKeyIdentifier ::= KeyIdentifier (OCTET STRING); null when absent.
 function subjectKeyId(c) {
   const x = c.ext.get(SKI);
-  if (!x) return null;
-  const o = tlv(c.der, x.value.start, x.value.end);
-  need(o.tag === 0x04 && o.next === x.value.end, 'SKI');
-  return body(c.der, o);
+  return x ? subjectKeyIdValue(c.der, x.value) : null;
 }
-// AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0] OPTIONAL, authorityCertIssuer [1] OPTIONAL,
-//   authorityCertSerialNumber [2] OPTIONAL }, with [1] and [2] both present or both absent (X.509 section 9.2.2.1).
 function authorityKeyId(c) {
   const x = c.ext.get(AKI);
-  if (!x) return {keyId: null, serial: null};
-  const seq = tlv(c.der, x.value.start, x.value.end);
-  need(seq.tag === 0x30 && seq.next === x.value.end, 'AKI');
-  const p = kids(c.der, seq);
-  let k = 0, keyId = null, issuerNames = null, serial = null;
-  if (p[k]?.tag === 0x80) keyId = body(c.der, p[k++]);
-  if (p[k]?.tag === 0xa1) issuerNames = p[k++];
-  if (p[k]?.tag === 0x82) serial = body(c.der, p[k++]);
-  need(k === p.length, 'AKI fields');
-  need((issuerNames === null) === (serial === null), 'AKI issuer and serial');
-  return {keyId, serial};
+  return x ? authorityKeyIdValue(c.der, x.value) : {keyId: null, serial: null};
 }
 function keyIdentifiersAgree(c, issuer) {
   const a = authorityKeyId(c), s = subjectKeyId(issuer);

@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import {parameterSets} from './mu.mjs';
 import {pqClaim} from './pqclaim.mjs';
+import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME, authorityKeyIdValue,
+  basicConstraintsValue, generalNamesValue, keyUsageValue, readExtensions, subjectKeyIdValue} from './extensions.mjs';
 
 // The certified identifier and public key of the selected key, read from its certificate under RFC 9881
 // sections 2, 4 and 5 and RFC 5280 sections 4.2.1.3 and 4.2.1.12. Only what those rules need is read.
-// The results come in this order: malformed-der (the whole certificate, including the keyUsage and extendedKeyUsage
-// values), repeated-key-usage, repeated-extended-key-usage, the SPKI results, the keyUsage results, then
-// eku-not-document-signing. With the extended key usage extension present the certificate is used only for a listed
+// The results come in this order: malformed-der (the whole certificate, including each Extension, the keyUsage and
+// extendedKeyUsage values, and the value of a critical basicConstraints, authorityKeyIdentifier,
+// subjectKeyIdentifier or subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
+// SPKI results, the keyUsage results, unsupported-critical-extension, then eku-not-document-signing.
+// RFC 5280 section 4.2 refuses a critical extension that is not recognized or cannot be processed. Recognized here:
+// keyUsage and extendedKeyUsage (processed), basicConstraints (read; no rule for the signing certificate), the key
+// identifiers (read), and subjectAltName (its GeneralNames are read but not compared: this component binds no
+// identity, and the application processes the names). Their structure is checked only when they are critical, so a
+// non-critical one keeps its result. certificatePolicies, nameConstraints, policyConstraints, inhibitAnyPolicy and
+// every other extension are not processed, so they are refused when critical; this is not a full path validator. With the extended key usage extension present the certificate is used only for a listed
 // purpose (RFC 5280 section 4.2.1.12), consistent with keyUsage too. purpose names the first of these that applies:
 // documentSigning (RFC 9336), permitted (a purpose in the caller list, as in RFC 9336 section 4), anyExtendedKeyUsage,
 // emailProtection, codeSigning (only with digitalSignature or no keyUsage, since RFC 5280 names digitalSignature for
@@ -15,33 +24,14 @@ import {pqClaim} from './pqclaim.mjs';
 // service. RFC 5280 has no rule on the extension in CA certificates; some verifiers apply one, so an accepted
 // certificate can still be refused by them.
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, oid]));
-const keyUsageOidDer = '551d0f';
 const forbiddenBits = [2, 3, 4, 7, 8];       // keyEncipherment, dataEncipherment, keyAgreement, encipherOnly, decipherOnly
 const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation, keyCertSign, cRLSign
 const documentSigningBits = [0, 1];          // digitalSignature, nonRepudiation
-const extKeyUsageOidDer = '551d25';
 const DOCUMENT_SIGNING = '1.3.6.1.5.5.7.3.36', ANY = '2.5.29.37.0', EMAIL = '1.3.6.1.5.5.7.3.4', CODE = '1.3.6.1.5.5.7.3.3';
 
-export class Malformed extends Error {}
+import {Malformed, tlv} from './der.mjs';
+export {Malformed, tlv};
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
-
-// One DER TLV at off within [off, end): low tag numbers only, definite minimal lengths, no overrun.
-export function tlv(buf, off, end) {
-  need(off + 2 <= end, 'truncated');
-  const tag = buf[off];
-  need((tag & 0x1f) !== 0x1f, 'high tag number');
-  let len = buf[off + 1];
-  let hdr = 2;
-  if (len & 0x80) {
-    const n = len & 0x7f;
-    need(n >= 1 && n <= 2 && off + 2 + n <= end, 'length form');
-    len = n === 1 ? buf[off + 2] : buf[off + 2] << 8 | buf[off + 3];
-    need(len >= (n === 1 ? 0x80 : 0x100), 'non-minimal length');
-    hdr += n;
-  }
-  need(off + hdr + len <= end, 'overrun');
-  return {tag, off, start: off + hdr, end: off + hdr + len, next: off + hdr + len};
-}
 
 function children(buf, node) {
   const out = [];
@@ -70,24 +60,17 @@ export function parseCertificate(der) {
   need(oid?.tag === 0x06 && params.length <= 1, 'algorithm');
   const [sigOid] = children(der, sigAlg);
   need(sigOid?.tag === 0x06, 'signature algorithm');
-  const keyUsages = [], extendedKeyUsages = [];
+  const keyUsages = [], extendedKeyUsages = [], others = [];
   if (extensions) {
     const [list, ...extRest] = children(der, extensions);
     need(list?.tag === 0x30 && extRest.length === 0, 'extensions');
-    for (const ext of children(der, list)) {
-      need(ext.tag === 0x30, 'extension');
-      const parts = children(der, ext);
-      need(parts[0]?.tag === 0x06 && parts.at(-1)?.tag === 0x04, 'extension');
-      const extnId = der.subarray(parts[0].start, parts[0].end).toString('hex');
-      if (extnId === extKeyUsageOidDer) {
-        extendedKeyUsages.push(purposes(der, parts.at(-1)));
-        continue;
+    for (const {id, critical, value} of readExtensions(der, list)) {
+      if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
+      else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
+      else {
+        if (critical && id in readers) readers[id](der, value);
+        others.push({id, critical});
       }
-      if (extnId !== keyUsageOidDer) continue;
-      const value = parts.at(-1);
-      const bits = tlv(der, value.start, value.end);
-      need(bits.tag === 0x03 && bits.next === value.end, 'keyUsage');
-      keyUsages.push(keyUsageBits(der.subarray(bits.start, bits.end)));
     }
   }
   return {
@@ -99,9 +82,12 @@ export function parseCertificate(der) {
     signatureAlgorithm: der.subarray(sigOid.start, sigOid.end).toString('hex'),
     signatureBits: der.subarray(sigValue.start, sigValue.end),
     keyUsages,
-    extendedKeyUsages
+    extendedKeyUsages,
+    others
   };
 }
+const readers = {[BASIC_CONSTRAINTS]: basicConstraintsValue, [AKI]: authorityKeyIdValue, [SKI]: subjectKeyIdValue,
+  [SUBJECT_ALT_NAME]: generalNamesValue};
 // ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId, each a DER OBJECT IDENTIFIER: at least one content
 // byte, no subidentifier that starts with 0x80, and a last byte that ends a subidentifier (X.690 section 8.19).
 function purposes(der, value) {
@@ -129,17 +115,6 @@ function dotted(bytes) {
   }
   return arcs.join('.');
 }
-// A DER BIT STRING: an unused-bit count of 0 to 7, 0 when there is no content, and unused bits zero
-// (X.690 section 11.2.1).
-function keyUsageBits(bits) {
-  need(bits.length >= 1, 'bit string');
-  const unused = bits[0];
-  need(unused <= 7, 'unused bit count');
-  need(bits.length > 1 || unused === 0, 'empty bit string');
-  need((bits.at(-1) & ((1 << unused) - 1)) === 0 || bits.length === 1, 'unused bits not zero');
-  return bits;
-}
-
 function bitSet(bits, n) {
   const unused = bits[0];
   if (n >= (bits.length - 1) * 8 - unused) return false;
@@ -168,6 +143,7 @@ export function certifiedKey(der, settings = {}) {
   }
   if (cert.keyUsages.length > 1) return {result: 'repeated-key-usage'};
   if (cert.extendedKeyUsages.length > 1) return {result: 'repeated-extended-key-usage'};
+  if (new Set(cert.others.map(x => x.id)).size !== cert.others.length) return {result: 'repeated-extension'};
   const algo = mlDsaByOidDer.get(cert.algorithm);
   if (!algo) return {result: 'not-ml-dsa'};            // the key bits are never read for another algorithm
   const set = parameterSets.get(algo);
@@ -181,6 +157,7 @@ export function certifiedKey(der, settings = {}) {
     if (!allowedBits.some(n => bitSet(bits, n))) return {result: 'key-usage-missing'};
     if (!documentSigningBits.some(n => bitSet(bits, n))) return {result: 'not-document-signing'};
   }
+  if (cert.others.some(x => x.critical && !(x.id in readers))) return {result: 'unsupported-critical-extension'};
   let purpose = 'unrestricted';
   if (cert.extendedKeyUsages.length === 1) {
     purpose = purposeOf(cert.extendedKeyUsages[0], cert.keyUsages[0], permitted);
