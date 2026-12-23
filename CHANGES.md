@@ -2,6 +2,12 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: post-quantum claim vectors
+
+- A verifier may call a returned result post-quantum only when the identifier certified for the selected key is pure ML-DSA, the reported identifier equals it, the public key and signature have their FIPS 204 sizes, and the signature verifies over the document with the empty context.
+- A signature that verifies only under a non-empty context, a signature over the 64 μ bytes taken as the message, and an RSA or RSA-PSS result earn no post-quantum statement.
+- The new `pq-claim-cases.json` corpus has 30 vectors with the results `claim-allowed`, `not-ml-dsa`, `identifier-mismatch`, `public-key-length`, `signature-length` and `signature-invalid`; its Wycheproof material is under Apache-2.0.
+
 ## Draft 01 snapshot: external μ vectors
 
 - The edition label is draft-01 in `draft.json`, `draft.md`, `README.md` and `package.json` (`0.1.0-draft.1`); rules and result codes of draft 00 are unchanged.

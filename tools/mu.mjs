@@ -3,7 +3,7 @@ import {createHash, createPublicKey, verify} from 'node:crypto';
 import {supportedSigningTuple} from './algorithm.mjs';
 
 // Pure ML-DSA identifiers of RFC 9881 section 2 with their FIPS 204 public-key and signature sizes.
-const parameterSets = new Map([
+export const parameterSets = new Map([
   ['2.16.840.1.101.3.4.3.17', {name: 'ML-DSA-44', oidDer: '608648016503040311', publicKey: 1312, signature: 2420}],
   ['2.16.840.1.101.3.4.3.18', {name: 'ML-DSA-65', oidDer: '608648016503040312', publicKey: 1952, signature: 3309}],
   ['2.16.840.1.101.3.4.3.19', {name: 'ML-DSA-87', oidDer: '608648016503040313', publicKey: 2592, signature: 4627}]
