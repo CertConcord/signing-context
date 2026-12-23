@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: certified ML-DSA keys
+
+- The client and the verifier take the certified identifier and public key from the selected certificate under RFC 9881 sections 2, 4 and 5, not from service metadata.
+- A certificate certifies no key when its SPKI parameters are present, its key BIT STRING has unused bits or the wrong size, its keyUsage has a forbidden bit or none of the four allowed bits, or its DER has trailing bytes, a non-minimal length, a keyUsage BIT STRING that is not DER or a repeated keyUsage.
+- A key whose keyUsage has keyCertSign or cRLSign but neither digitalSignature nor nonRepudiation is refused for document signatures with `not-document-signing`.
+- The new `cert-key-cases.json` corpus has 54 vectors built from the RFC 9881 example certificates under the Revised BSD License, with an RSA-PSS certificate that the service reports as ML-DSA refused as `not-ml-dsa`.
+
 ## Draft 01 snapshot: post-quantum claim vectors
 
 - A verifier may call a returned result post-quantum only when the identifier certified for the selected key is pure ML-DSA, the reported identifier equals it, the public key and signature have their FIPS 204 sizes, and the signature verifies over the document with the empty context.
