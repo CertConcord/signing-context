@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: credential certificate selection
+
+- The client selects the signing certificate from the CSC `credentials/info` response under CSC API 2.2.0 sections 11.6 and 11.7, in a fixed order of checks.
+- A response that is JSON null, a disabled, absent or unknown `key/status`, an array returned after `none`, an empty array, more than one element for `single`, base64 that is not canonical, a `key/algo` without the certificate algorithm, a `cert/status` other than `valid` and a different or missing serial number are refused, each with its own result.
+- A client that asked for `none` has no certificate and stops with `no-certificate`; an absent `cert/status` leaves the status unknown and is not refused.
+- The new `credential-info-cases.json` corpus has 32 vectors that name the certificates of `cert-key-cases.json` by id.
+
 ## Draft 01 snapshot: certified ML-DSA keys
 
 - The client and the verifier take the certified identifier and public key from the selected certificate under RFC 9881 sections 2, 4 and 5, not from service metadata.

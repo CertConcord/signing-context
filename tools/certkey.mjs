@@ -75,6 +75,7 @@ export function parseCertificate(der) {
   }
   return {
     tbsDer: der.subarray(tbs.off, tbs.end),
+    serialNumber: der.subarray(t[i].start, t[i].end),
     algorithm: der.subarray(oid.start, oid.end).toString('hex'),
     parametersPresent: params.length === 1,
     keyBits: der.subarray(key.start, key.end),
