@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import {Malformed, tlv} from './certkey.mjs';
+import {selectCertificate} from './credinfo.mjs';
+import {parameterSets, verifyPure} from './mu.mjs';
+
+// Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
+// using only the parts of RFC 5280 section 6.1 that need no trust anchor. The result gives no trust decision, does not
+// show that the array reaches a trust anchor (a missing root is normal), and says nothing about revocation or the
+// validity of the CA certificates. A result other than chain-consistent does not change the certificate selection and
+// is no statement about the signature; the client does not embed or pass on that chain as checked, and obtains the chain
+// in another way or leaves path building to the verifier. The checks run in this order:
+//   1. selection   selectCertificate; its result passes through.
+//   2. length      at most 8 elements (a profile bound), before any parsing.
+//   3. repeats     no two elements with the same encoding.
+//   4. parsing     every element is a DER certificate.
+//   5. each pair (element i, its issuer element i + 1), from the end entity up:
+//      a. the tbsCertificate signature field equals the outer signatureAlgorithm;
+//      b. an issuer key that is not ML-DSA gives chain-unsupported (RSA, ECDSA, SLH-DSA or composite CAs are legal
+//         but not verified here); the signature algorithm must be the ML-DSA identifier of the issuer key's parameter
+//         set with absent parameters (RFC 9881 section 2);
+//      c. the issuer name of element i is byte-equal to the subject of element i + 1 (a profile rule; the comparison
+//         rules of RFC 5280 section 7.1 are not applied);
+//      d. the signature of element i verifies as pure ML-DSA over its DER tbsCertificate under the issuer key;
+//      e. the issuer has no critical extension other than basicConstraints and keyUsage (unknown, name constraints
+//         and policy extensions give chain-unsupported), basicConstraints with cA true, and keyCertSign when keyUsage
+//         is present (RFC 5280 sections 4.2.1.9 and 4.2.1.3); the issuer key is read with the SPKI rules only;
+//      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m)).
+//   6. a self-issued last element whose tbsCertificate and outer algorithms agree must verify under its own key, or
+//      the result is chain-unsupported: self-issued is not self-signed, and with no issuer in the array a key
+//      rollover certificate (the new key signed by the old one) cannot be told from a broken root. A last element
+//      that is not self-issued is accepted.
+const MAX = 8;
+const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, {oid, ...set}]));
+const BASIC_CONSTRAINTS = '551d13', KEY_USAGE = '551d0f';
+const need = (condition, why) => {if (!condition) throw new Malformed(why);};
+
+function kids(der, node) {
+  const out = [];
+  for (let off = node.start; off < node.end;) {const c = tlv(der, off, node.end); out.push(c); off = c.next;}
+  return out;
+}
+const raw = (der, node) => der.subarray(node.off, node.end);
+const body = (der, node) => der.subarray(node.start, node.end);
+
+// A DER BIT STRING with zero unused bits beyond its length (X.690 section 11.2).
+function bitString(der, node) {
+  const b = body(der, node);
+  need(b.length >= 1 && b[0] <= 7 && (b.length > 1 || b[0] === 0), 'bit string');
+  need(b.length === 1 || (b.at(-1) & ((1 << b[0]) - 1)) === 0, 'unused bits');
+  return b;
+}
+const bit = (b, n) => n < (b.length - 1) * 8 - b[0] && (b[1 + (n >> 3)] >> (7 - (n & 7)) & 1) === 1;
+
+// A signature BIT STRING has no unused bits.
+function signatureBits(der, node) {
+  const b = bitString(der, node);
+  need(b[0] === 0, 'signature unused bits');
+  return b;
+}
+
+function parse(der) {
+  const top = tlv(der, 0, der.length);
+  need(top.tag === 0x30 && top.next === der.length, 'certificate');
+  const [tbs, sigAlg, sigValue, ...rest] = kids(der, top);
+  need(rest.length === 0 && tbs?.tag === 0x30 && sigAlg?.tag === 0x30 && sigValue?.tag === 0x03, 'certificate');
+  const t = kids(der, tbs);
+  const i = t[0]?.tag === 0xa0 ? 1 : 0;
+  need(t[i]?.tag === 0x02, 'serial');
+  for (let k = 1; k <= 5; k++) need(t[i + k]?.tag === 0x30, 'tbs field');
+  const [spkiAlg, keyBits, ...spkiRest] = kids(der, t[i + 5]);
+  need(spkiRest.length === 0 && spkiAlg?.tag === 0x30 && keyBits?.tag === 0x03, 'spki');
+  const [keyOid, ...keyParams] = kids(der, spkiAlg);
+  need(keyOid?.tag === 0x06 && keyParams.length <= 1, 'spki algorithm');
+  const [sigOid, ...sigParams] = kids(der, t[i + 1]);         // the tbsCertificate signature field
+  need(sigOid?.tag === 0x06 && sigParams.length <= 1, 'signature algorithm');
+  const ext = new Map();
+  const tail = t.slice(i + 6);
+  const e = tail.find(x => x.tag === 0xa3);
+  if (e) {
+    const [list, ...extRest] = kids(der, e);
+    need(list?.tag === 0x30 && extRest.length === 0, 'extensions');
+    for (const x of kids(der, list)) {
+      need(x.tag === 0x30, 'extension');
+      const p = kids(der, x);
+      need(p.length >= 2 && p.length <= 3 && p[0].tag === 0x06 && p.at(-1).tag === 0x04, 'extension');
+      let critical = false;
+      if (p.length === 3) {
+        need(p[1].tag === 0x01 && p[1].end - p[1].start === 1 && der[p[1].start] === 0xff, 'critical DEFAULT FALSE');
+        critical = true;
+      }
+      const id = body(der, p[0]).toString('hex');
+      need(!ext.has(id), 'repeated extension');
+      ext.set(id, {critical, value: p.at(-1)});
+    }
+  }
+  return {
+    der, tbs: raw(der, tbs), tbsSigAlg: raw(der, t[i + 1]), sigAlg: raw(der, sigAlg),
+    sigOid: body(der, sigOid).toString('hex'), sigParams: sigParams.length === 1,
+    issuer: raw(der, t[i + 2]), subject: raw(der, t[i + 4]),
+    keyOid: body(der, keyOid).toString('hex'), keyParams: keyParams.length === 1, keyBits: bitString(der, keyBits),
+    signature: signatureBits(der, sigValue), ext
+  };
+}
+
+// basicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER (0..MAX) OPTIONAL }
+// MAX has no bound in RFC 5280: any non-negative minimal DER INTEGER is read, and one above the chain length does
+// not restrict it.
+function basicConstraints(c) {
+  const x = c.ext.get(BASIC_CONSTRAINTS);
+  if (!x) return {cA: false, pathLen: null};
+  const der = c.der, seq = tlv(der, x.value.start, x.value.end);
+  need(seq.tag === 0x30 && seq.next === x.value.end, 'basicConstraints');
+  const p = kids(der, seq);
+  let k = 0, cA = false, pathLen = null;
+  if (p[k]?.tag === 0x01) {
+    need(p[k].end - p[k].start === 1 && der[p[k].start] === 0xff, 'cA DEFAULT FALSE');
+    cA = true; k++;
+  }
+  if (p[k]?.tag === 0x02) {
+    const v = body(der, p[k]);
+    need(v.length >= 1 && !(v.length > 1 && v[0] === 0 && v[1] < 0x80), 'pathLen not minimal');
+    need(v[0] < 0x80, 'pathLen negative');
+    pathLen = BigInt('0x' + v.toString('hex')); k++;
+  }
+  need(k === p.length, 'basicConstraints');
+  return {cA, pathLen};
+}
+function keyUsage(c) {
+  const x = c.ext.get(KEY_USAGE);
+  if (!x) return null;
+  const b = tlv(c.der, x.value.start, x.value.end);
+  need(b.tag === 0x03 && b.next === x.value.end, 'keyUsage');
+  return bitString(c.der, b);
+}
+
+// The ML-DSA key of a certificate under the SPKI rules only (RFC 9881 section 2), or null for another algorithm.
+function mlDsaKey(c) {
+  const set = mlDsaByOidDer.get(c.keyOid);
+  if (!set) return null;
+  need(!c.keyParams && c.keyBits[0] === 0 && c.keyBits.length - 1 === set.publicKey, 'ML-DSA public key');
+  return {set, key: c.keyBits.subarray(1)};
+}
+const selfIssued = c => c.issuer.equals(c.subject);
+
+// The signature of c under the key of issuer: a non-ML-DSA issuer key is unsupported.
+function signedBy(c, issuer) {
+  if (!c.tbsSigAlg.equals(c.sigAlg)) return 'chain-algorithm-mismatch';
+  const k = mlDsaKey(issuer);
+  if (k === null) return 'chain-unsupported';
+  if (c.sigOid !== k.set.oidDer || c.sigParams) return 'chain-algorithm-mismatch';
+  return null;
+}
+const verifies = (c, issuer) => {
+  const k = mlDsaKey(issuer);
+  return verifyPure(k.set, k.key, c.tbs, c.signature.subarray(1));
+};
+
+export function checkChain(request, response) {
+  assert.equal(request.certificates, 'chain', 'request');
+  const selected = selectCertificate(request, response);
+  if (selected.result !== 'selected') return {result: selected.result};
+  const list = response.cert.certificates;
+  if (list.length > MAX) return {result: 'chain-too-long'};
+  if (new Set(list).size !== list.length) return {result: 'chain-repeated'};
+  let certs;
+  try {
+    certs = list.map(s => parse(Buffer.from(s, 'base64')));
+  } catch (e) {
+    if (e instanceof Malformed) return {result: 'chain-malformed'};
+    throw e;
+  }
+  try {
+    for (let i = 0; i + 1 < certs.length; i++) {
+      const c = certs[i], issuer = certs[i + 1];
+      const alg = signedBy(c, issuer);
+      if (alg) return {result: alg};
+      if (!c.issuer.equals(issuer.subject)) return {result: 'chain-name-mismatch'};
+      if (!verifies(c, issuer)) return {result: 'chain-signature-invalid'};
+      for (const [id, x] of issuer.ext) if (x.critical && id !== BASIC_CONSTRAINTS && id !== KEY_USAGE) return {result: 'chain-unsupported'};
+      const bc = basicConstraints(issuer), ku = keyUsage(issuer);
+      if (!bc.cA || (ku !== null && !bit(ku, 5))) return {result: 'chain-issuer-not-ca'};
+      // Non-self-issued intermediates between the end entity and this issuer (RFC 5280 section 6.1.4 (l), (m)).
+      const below = certs.slice(1, i + 1).filter(x => !selfIssued(x)).length;
+      if (bc.pathLen !== null && BigInt(below) > bc.pathLen) return {result: 'chain-path-length'};
+    }
+    const last = certs.at(-1);
+    if (selfIssued(last)) {
+      if (!last.tbsSigAlg.equals(last.sigAlg)) return {result: 'chain-algorithm-mismatch'};
+      if (signedBy(last, last) !== null || !verifies(last, last)) return {result: 'chain-unsupported'};
+    }
+  } catch (e) {
+    if (e instanceof Malformed) return {result: 'chain-malformed'};
+    throw e;
+  }
+  return {result: 'chain-consistent', length: certs.length};
+}
+
+const results = ['chain-consistent', 'chain-too-long', 'chain-repeated', 'chain-malformed', 'chain-algorithm-mismatch',
+  'chain-unsupported', 'chain-name-mismatch', 'chain-signature-invalid', 'chain-issuer-not-ca', 'chain-path-length'];
+
+// Elements name a certificate of cert-key-cases.json or a variant of chain-cases.json. The variants were made once
+// with the public RFC 9881 test keys of private-key-cases.json; they prove nothing about a real issuer.
+export function replayChainCases(doc, certKeyDoc) {
+  const der = ref => ref.certificate !== undefined ? certKeyDoc.certificates[ref.certificate].der : doc.certificates[ref.variant].der;
+  const ids = new Set();
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id) && c.actor === 'client', c.id);
+    ids.add(c.id);
+    const response = structuredClone(c.response);
+    response.cert.certificates = response.cert.certificates.map(der);
+    assert.equal(checkChain(c.request, response).result, c.expect, c.id);
+  }
+  for (const r of results) assert(doc.cases.some(c => c.expect === r), r);
+  assert(doc.cases.some(c => !results.includes(c.expect)), 'pass-through');
+  return doc.cases.length;
+}

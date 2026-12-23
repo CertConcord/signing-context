@@ -2,6 +2,14 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: chain consistency
+
+- In `certificates` "chain" mode the client checks that each element is issued by the next: equal signature algorithm fields, byte-equal names, a pure ML-DSA signature under the issuer key, and an issuer with cA, keyCertSign and an unexceeded pathLenConstraint.
+- A CA key of another algorithm and an issuer critical extension other than basicConstraints and keyUsage give `chain-unsupported`, never `chain-consistent`; length, repeats and parsing are checked first, in that order.
+- The result is no trust decision, a missing root is normal, and a failure leaves the certificate selection unchanged while the client does not pass that chain on as checked.
+- A self-issued last element that does not verify under its own key gives `chain-unsupported`, since it can be a key rollover certificate.
+- The new `chain-cases.json` corpus has 43 vectors whose variant certificates were made with public test keys and prove nothing about a real issuer.
+
 ## Draft 01 snapshot: returned signature acceptance
 
 - The client accepts a completed one-hash `signatures/signHash` result only against the certificate, key, validity result and document bytes it held at submission; a later `credentials/info` response does not replace them.
