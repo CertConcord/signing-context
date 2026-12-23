@@ -10,6 +10,7 @@ import {replayMuCases} from './mu.mjs';
 import {replayPqClaimCases} from './pqclaim.mjs';
 import {replayCertKeyCases} from './certkey.mjs';
 import {replayCredentialInfoCases} from './credinfo.mjs';
+import {replayPrivateKeyCases} from './privkey.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const json=p=>JSON.parse(readFileSync(join(root,p),'utf8'));
 assert.equal(json('draft.json').stable,false);
@@ -26,6 +27,7 @@ const muCount=replayMuCases(json('mu-cases.json'));
 const pqClaimCount=replayPqClaimCases(json('pq-claim-cases.json'));
 const certKeyCount=replayCertKeyCases(json('cert-key-cases.json'));
 const credentialInfoCount=replayCredentialInfoCases(json('credential-info-cases.json'), json('cert-key-cases.json'));
+const privateKeyCount=replayPrivateKeyCases(json('private-key-cases.json'), json('cert-key-cases.json'));
 for(const s of json('sources.json').sources){assert(s.url.startsWith('https://'));assert(/^[a-f0-9]{64}$/.test(s.sha256));}
 function walk(dir=''){for(const e of readdirSync(join(root,dir),{withFileTypes:true})){if(['.git','.runtime','node_modules'].includes(e.name))continue;const p=join(dir,e.name);if(e.isDirectory())walk(p);else{const t=readFileSync(join(root,p),'utf8');assert(!/\p{Script=Han}/u.test(t),p);assert(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(t),p);assert(!/github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}/.test(t),p);}}}
-walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors and ${credentialInfoCount} credential-info vectors verified`);
+walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors, ${credentialInfoCount} credential-info vectors and ${privateKeyCount} private-key vectors verified`);

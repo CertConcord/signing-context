@@ -10,7 +10,7 @@ const forbiddenBits = [2, 3, 4, 7, 8];       // keyEncipherment, dataEnciphermen
 const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation, keyCertSign, cRLSign
 const documentSigningBits = [0, 1];          // digitalSignature, nonRepudiation
 
-class Malformed extends Error {}
+export class Malformed extends Error {}
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
 // One DER TLV at off within [off, end): low tag numbers only, definite minimal lengths, no overrun.

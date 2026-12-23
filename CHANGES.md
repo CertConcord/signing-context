@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: imported private keys
+
+- The service binds an imported ML-DSA private key to a credential only when its parameter set and derived public key equal the certified key of the credential certificate.
+- The key must be an RFC 5958 OneAsymmetricKey whose version matches the presence of `publicKey`, with an RFC 9881 ML-DSA identifier, absent parameters and a section 6 `privateKey` choice of the right size; a present `publicKey` must equal the derived key, and attributes are accepted without being interpreted.
+- The import of a key with both a seed and an expandedKey is the section 8.2 seed consistency check; a changed K in an expandedKey alone is a stated limit.
+- The new `private-key-cases.json` corpus has 35 vectors with the public RFC 9881 Appendix C.1 and C.4 test keys under the Revised BSD License.
+
 ## Draft 01 snapshot: credential certificate selection
 
 - The client selects the signing certificate from the CSC `credentials/info` response under CSC API 2.2.0 sections 11.6 and 11.7, in a fixed order of checks.
