@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: returned signature acceptance
+
+- The client accepts a completed one-hash `signatures/signHash` result only against the certificate, key, validity result and document bytes it held at submission; a later `credentials/info` response does not replace them.
+- The request hash must be the external μ of the held document under the selected key, and `signatures` must be present, an array of one string of canonical standard base64 with the padding and length of the signature size, checked before decoding.
+- The signature must verify as pure ML-DSA over the held document; a refused or missing result does not show that the service did not sign, and acceptance does not show sole control, consent or the time of signing.
+- The new `signhash-result-cases.json` corpus has 32 vectors whose signatures were made with public test keys and prove nothing about a real signer.
+
 ## Draft 01 snapshot: certificate validity at signing
 
 - Before submission the client checks the selected certificate against the trusted current time, from notBefore through notAfter inclusive, under RFC 5280 section 4.1.2.5.
