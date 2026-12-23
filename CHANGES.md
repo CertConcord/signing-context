@@ -1,0 +1,18 @@
+# Changes
+
+Changes that a consumer of this component can see, newest first.
+
+## Draft 01 snapshot: external μ vectors
+
+- The edition label is draft-01 in `draft.json`, `draft.md`, `README.md` and `package.json` (`0.1.0-draft.1`); rules and result codes of draft 00 are unchanged.
+- The new `mu-cases.json` corpus has 24 external μ vectors for ML-DSA-44, ML-DSA-65 and ML-DSA-87 from ACVP and Wycheproof test data, and a consumer may rely on each μ being recomputed from its public key, message and empty context and on each accepted signature verifying as pure ML-DSA.
+- Each external μ vector names the party that finds it: the client declines a μ made with another key's tr or a non-empty context, the verifier rejects a μ signed as the message, and the service's signing tuple check declines a 63- or 65-byte input with the existing `unsupported` result.
+- A client should compute μ from the certified public key and the document, with the empty context, before it submits a protected ML-DSA request, because the service cannot detect a wrong μ.
+- Signature bytes cannot show that the signer ran `Signμ`, so verified selected-key `Signμ` evidence stays required before reservation and before invocation.
+- `mu-cases.json` is upstream test data, not CC0: its ACVP material is under the NIST software notice in `LICENSES/NIST-Software.txt` and its Wycheproof material under Apache-2.0.
+- The check needs Node.js 24.15 or later for its built-in ML-DSA verification and SHAKE256.
+
+## Draft 00 snapshot
+
+- The edition label restarted at draft-00 after draft 19 and advances only when the CertConcord framework selects a new revision of this component.
+- A protected pure ML-DSA request is admitted only with verified selected-key evidence that the signer enforces `Signμ`, checked before reservation and again before invocation; an advertised ML-DSA OID alone declines as `key-incompatible`, and loss of the evidence before dispatch stops with zero signing calls.

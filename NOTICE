@@ -2,3 +2,7 @@ CertConcord Protected Signing Operation Context
 Copyright 2026 VeriCommons contributors and CertConcord contributors.
 
 Original requirements and reference semantics were extracted from the CertConcord working draft. Original attribution is retained. Referenced standards and proposals remain the work of their respective authors. No endorsement or standards-body adoption is implied.
+
+mu-cases.json contains upstream test data, changed as described in its derivation field on 2026-12-23:
+- NIST ACVP-Server test vectors (usnistgov/ACVP-Server, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc), provided by the National Institute of Standards and Technology as a public service, under the notice in LICENSES/NIST-Software.txt.
+- Project Wycheproof test vectors (C2SP/wycheproof, commit d5f724a21e449bbf8f142e032a6bf86884f2851c), under the Apache License 2.0 in LICENSE.
