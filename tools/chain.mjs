@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {Malformed, tlv} from './certkey.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
+import {certificateValidity, checkValidity} from './validity.mjs';
 
 // Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
 // using only the parts of RFC 5280 section 6.1 that need no trust anchor. The result gives no trust decision, does not
 // show that the array reaches a trust anchor (a missing root is normal), and says nothing about revocation or the
-// validity of the CA certificates. A result other than chain-consistent does not change the certificate selection and
+// validity of the CA certificates (checkChainValidity below checks that). A result other than chain-consistent does not change the certificate selection and
 // is no statement about the signature; the client does not embed or pass on that chain as checked, and obtains the chain
 // in another way or leaves path building to the verifier. The checks run in this order:
 //   1. selection   selectCertificate; its result passes through.
@@ -238,13 +239,52 @@ export function checkChain(request, response) {
   return {result: 'chain-consistent', length: certs.length};
 }
 
+// Validity of the CA elements at a given time (RFC 5280 section 6.1.3 (a)(2)), after checkChain. The end entity,
+// element 0, stays with checkValidity and is not read here. A self-signed last element is exempt and its validity is
+// not read: it can be the trust anchor, which section 6.1 does not count as a certificate of the path, and relying
+// parties use anchors after their notAfter; the result says so in lastElementChecked. A last element that is not
+// self-signed is an intermediate and is checked. After chain-consistent a self-issued last element verifies under its
+// own key, so here it is self-signed. As in checkValidity, every result that does not depend on the time comes first,
+// so two inputs that differ only in the time agree on every earlier result:
+//   1. checkChain; a result other than chain-consistent passes through.
+//   2. for elements 1 upward: a Validity that is not read under the Time rules of validity.mjs gives
+//      chain-validity-malformed, and notBefore after notAfter gives chain-validity-period-empty, with the index.
+//   3. the time: whole seconds since 1970, as in checkValidity; anything else gives time-unavailable.
+//   4. for elements 1 upward: before notBefore gives chain-element-not-yet-valid, after notAfter
+//      chain-element-expired, with the index; both bounds are inclusive.
+// The result states only the time that was given. The verifier checks at its own time, and a chain that is valid when
+// the client submits can expire before the service signs or the verifier checks. No CA period has to contain the
+// period of the element below it.
+export function checkChainValidity(request, response, now) {
+  const chain = checkChain(request, response);
+  if (chain.result !== 'chain-consistent') return chain;
+  const list = response.cert.certificates.map(x => Buffer.from(x, 'base64'));
+  const lastSelfSigned = selfIssued(parse(list.at(-1)));
+  const checked = lastSelfSigned ? list.length - 1 : list.length;
+  const periods = [];
+  for (let i = 1; i < checked; i++) {
+    const v = certificateValidity(list[i]);
+    if (v === null) return {result: 'chain-validity-malformed', index: i};
+    if (v.notBefore > v.notAfter) return {result: 'chain-validity-period-empty', index: i};
+    periods.push([i, v]);
+  }
+  if (!Number.isSafeInteger(now) || now < 0) return {result: 'time-unavailable'};
+  for (const [i, v] of periods) {
+    if (now < v.notBefore) return {result: 'chain-element-not-yet-valid', index: i};
+    if (now > v.notAfter) return {result: 'chain-element-expired', index: i};
+  }
+  return {result: 'chain-valid-at-time', length: list.length, lastElementChecked: list.length > 1 && !lastSelfSigned};
+}
+
 const results = ['chain-consistent', 'chain-too-long', 'chain-repeated', 'chain-malformed', 'chain-algorithm-mismatch',
   'chain-unsupported', 'chain-name-mismatch', 'chain-signature-invalid', 'chain-issuer-not-ca', 'chain-path-length'];
+const validityResults = ['chain-valid-at-time', 'chain-validity-malformed', 'chain-validity-period-empty',
+  'time-unavailable', 'chain-element-not-yet-valid', 'chain-element-expired'];
 const keyIdentifierResults = ['chain-consistent', 'chain-key-identifier-mismatch', 'chain-malformed', 'chain-unsupported',
   'chain-signature-invalid'];
 
 // Elements name a certificate of cert-key-cases.json or a variant of the corpus (chain-cases.json or
-// key-identifier-cases.json). The variants were made once
+// key-identifier-cases.json, or chain-validity-cases.json with kind 'validity'). The variants were made once
 // with the public RFC 9881 test keys of private-key-cases.json; they prove nothing about a real issuer.
 export function replayChainCases(doc, certKeyDoc, kind = 'chain') {
   const der = ref => ref.certificate !== undefined ? certKeyDoc.certificates[ref.certificate].der : doc.certificates[ref.variant].der;
@@ -254,7 +294,20 @@ export function replayChainCases(doc, certKeyDoc, kind = 'chain') {
     ids.add(c.id);
     const response = structuredClone(c.response);
     response.cert.certificates = response.cert.certificates.map(der);
-    assert.equal(checkChain(c.request, response).result, c.expect, c.id);
+    if (kind !== 'validity') {
+      assert.equal(checkChain(c.request, response).result, c.expect, c.id);
+      continue;
+    }
+    const got = checkChainValidity(c.request, response, c.now);
+    assert.equal(got.result, c.expect, c.id);
+    assert.equal(got.index, c.index, c.id);
+    assert.equal(got.lastElementChecked, c.lastElementChecked, c.id);
+    if (c.endEntity !== undefined) assert.equal(checkValidity(c.request, response, c.now).result, c.endEntity, c.id);
+  }
+  if (kind === 'validity') {
+    for (const r of validityResults) assert(doc.cases.some(c => c.expect === r), r);
+    assert(doc.cases.some(c => !validityResults.includes(c.expect)), 'pass-through');
+    return doc.cases.length;
   }
   const required = kind === 'chain' ? results : keyIdentifierResults;
   for (const r of required) assert(doc.cases.some(c => c.expect === r), r);

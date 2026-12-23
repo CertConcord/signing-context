@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: chain validity at a given time
+
+- A new check runs after the chain checks and reads the validity period of each CA element at a time in whole seconds since 1970, giving `chain-element-not-yet-valid` or `chain-element-expired` with the element index; success is `chain-valid-at-time`.
+- A self-signed last element, a possible trust anchor, is not read, and the result says so; the end entity stays with the existing validity check.
+- The result holds only for the time given, since a chain can expire before the service signs or the verifier checks.
+- The new `chain-validity-cases.json` corpus has 29 vectors whose certificates were made with public test keys and prove nothing about a real issuer; the existing corpora do not change.
+
 ## Draft 01 snapshot: key identifiers in chains
 
 - After the existing pair checks, an AKI keyIdentifier must equal the issuer SKI and an AKI authorityCertSerialNumber the issuer serial number when both values are present, or the result is `chain-key-identifier-mismatch`; absent values are not compared.

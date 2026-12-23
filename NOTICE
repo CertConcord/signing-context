@@ -7,6 +7,8 @@ mu-cases.json and pq-claim-cases.json contain upstream test data, changed as des
 - NIST ACVP-Server test vectors (usnistgov/ACVP-Server, commit c719d09ba78c58c8a2083f0967c23fafb2e088bc), provided by the National Institute of Standards and Technology as a public service, under the notice in LICENSES/NIST-Software.txt.
 - Project Wycheproof test vectors (C2SP/wycheproof, commit d5f724a21e449bbf8f142e032a6bf86884f2851c), under the Apache License 2.0 in LICENSE.
 
+chain-validity-cases.json contains certificates made on 2026-12-23 in the same way, signed with the RFC 9881 Appendix C.1 test keys of private-key-cases.json; they were made with public test keys and prove nothing about a real issuer.
+
 key-identifier-cases.json contains certificates made on 2026-12-23 in the same way, signed with the RFC 9881 Appendix C.1 test keys of private-key-cases.json; they were made with public test keys and prove nothing about a real issuer.
 
 chain-cases.json contains certificates made on 2026-12-23 from the serial numbers, validity periods and public keys of the RFC 9881 Appendix C.3 certificates and signed with the RFC 9881 Appendix C.1 test keys of private-key-cases.json, and two ECDSA placeholders whose signatures are not verified; they were made with public test keys and prove nothing about a real issuer.
