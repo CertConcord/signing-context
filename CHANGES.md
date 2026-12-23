@@ -2,6 +2,14 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: extended key usage
+
+- The certified key now reads extendedKeyUsage: a certificate whose list has none of id-kp-documentSigning, a caller-permitted purpose, anyExtendedKeyUsage, id-kp-emailProtection or id-kp-codeSigning (with digitalSignature or no keyUsage) gives `eku-not-document-signing`.
+- The `certified` result of the certified key and the `selected` result of credential selection name the purpose that applied, or `unrestricted` without the extension; the other checks do not report it.
+- A malformed extension makes the certificate malformed and a repeated one gives `repeated-extended-key-usage`, both before the keyUsage results.
+- Credential selection, the validity and chain checks, signHash result acceptance, private key binding and the verifier take an optional settings argument with the permitted purposes, which never comes from the service.
+- The new `eku-cases.json` corpus has 46 vectors whose certificates were made with a public test key and prove nothing about a real issuer; the existing corpora do not change.
+
 ## Draft 01 snapshot: chain validity at a given time
 
 - A new check runs after the chain checks and reads the validity period of each CA element at a time in whole seconds since 1970, giving `chain-element-not-yet-valid` or `chain-element-expired` with the element index; success is `chain-valid-at-time`.

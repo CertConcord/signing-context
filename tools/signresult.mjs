@@ -27,8 +27,9 @@ const canonical = s => Buffer.from(s, 'base64').toString('base64') === s;
 
 // latest is a credentials/info response read after submission and arrivedAt the time the result arrived. Both are
 // accepted as arguments and never used: the held response and the time of the check before submission decide.
+// held.settings holds the client settings of that check (the permitted purposes), never a value from the service.
 export function acceptResult(held, signRequest, signResponse, latest, arrivedAt) {
-  const v = checkValidity(held.request, held.response, held.now);
+  const v = checkValidity(held.request, held.response, held.now, held.settings);
   if (v.result !== 'valid') return {result: v.result};
   const set = parameterSets.get(v.algo);
   const document = Buffer.from(held.document, 'base64');

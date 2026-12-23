@@ -196,9 +196,9 @@ const verifies = (c, issuer) => {
   return verifyPure(k.set, k.key, c.tbs, c.signature.subarray(1));
 };
 
-export function checkChain(request, response) {
+export function checkChain(request, response, settings = {}) {
   assert.equal(request.certificates, 'chain', 'request');
-  const selected = selectCertificate(request, response);
+  const selected = selectCertificate(request, response, settings);
   if (selected.result !== 'selected') return {result: selected.result};
   const list = response.cert.certificates;
   if (list.length > MAX) return {result: 'chain-too-long'};
@@ -255,8 +255,8 @@ export function checkChain(request, response) {
 // The result states only the time that was given. The verifier checks at its own time, and a chain that is valid when
 // the client submits can expire before the service signs or the verifier checks. No CA period has to contain the
 // period of the element below it.
-export function checkChainValidity(request, response, now) {
-  const chain = checkChain(request, response);
+export function checkChainValidity(request, response, now, settings = {}) {
+  const chain = checkChain(request, response, settings);
   if (chain.result !== 'chain-consistent') return chain;
   const list = response.cert.certificates.map(x => Buffer.from(x, 'base64'));
   const lastSelfSigned = selfIssued(parse(list.at(-1)));

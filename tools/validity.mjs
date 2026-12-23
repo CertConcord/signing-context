@@ -78,8 +78,8 @@ export function certificateValidity(der) {
   }
 }
 
-export function checkValidity(request, response, now) {
-  const selected = selectCertificate(request, response);
+export function checkValidity(request, response, now, settings = {}) {
+  const selected = selectCertificate(request, response, settings);
   if (selected.result !== 'selected') return {result: selected.result};
   const v = certificateValidity(Buffer.from(response.cert.certificates[0], 'base64'));
   if (v === null) return {result: 'validity-malformed'};

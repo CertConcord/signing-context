@@ -8,7 +8,8 @@ import {certifiedKey, parseCertificate} from './certkey.mjs';
 //   2. certificates      the parameter the client sent, "single" when omitted. "none" leaves no certificate.
 //   3. cert/certificates present and not empty; one element for "single". The chain is not validated.
 //   4. elements          canonical base64.
-//   5. first element     the end-entity certificate, read by certifiedKey; its result passes through unchanged.
+//   5. first element     the end-entity certificate, read by certifiedKey with the client settings (the permitted
+//                        purposes); its result passes through unchanged.
 //   6. key/algo          REQUIRED: lists the SPKI algorithm of the first element.
 //   7. cert/status       OPTIONAL: absent leaves the status unknown; "valid" passes; the other values are refused.
 //   8. cert/serialNumber compared as an unsigned hex integer; REQUIRED with certInfo true.
@@ -21,7 +22,7 @@ const canonicalBase64 = s => typeof s === 'string' && s.length > 0 && Buffer.fro
 const hexInteger = s => typeof s === 'string' && /^[0-9A-Fa-f]+$/.test(s) ? BigInt('0x' + s) : null;
 const unsigned = bytes => bytes.length === 0 ? 0n : BigInt('0x' + bytes.toString('hex'));
 
-export function selectCertificate(request, response) {
+export function selectCertificate(request, response, settings = {}) {
   const key = response?.key ?? {};              // a response that is JSON null has no key/status
   if (!keyStatuses.has(key.status)) return {result: 'key-status-invalid'};
   if (key.status === 'disabled') return {result: 'key-disabled'};
@@ -34,7 +35,7 @@ export function selectCertificate(request, response) {
   if (mode === 'single' && list.length !== 1) return {result: 'single-not-one'};
   if (!list.every(canonicalBase64)) return {result: 'malformed-base64'};
   const der = Buffer.from(list[0], 'base64');
-  const certified = certifiedKey(der);
+  const certified = certifiedKey(der, settings);
   if (certified.result !== 'certified') return {result: certified.result};
   if (!Array.isArray(key.algo) || !key.algo.includes(certified.algo)) return {result: 'key-algo-mismatch'};
   if (cert.status !== undefined) {
@@ -48,7 +49,8 @@ export function selectCertificate(request, response) {
     if (serial === null) return {result: 'serial-number-malformed'};
     if (serial !== unsigned(parseCertificate(der).serialNumber)) return {result: 'serial-number-mismatch'};
   }
-  return {result: 'selected', algo: certified.algo, publicKey: certified.publicKey, certificateStatus: cert.status ?? 'unknown'};
+  return {result: 'selected', algo: certified.algo, publicKey: certified.publicKey, purpose: certified.purpose,
+    certificateStatus: cert.status ?? 'unknown'};
 }
 
 const newResults = ['selected', 'key-status-invalid', 'key-disabled', 'no-certificate', 'certificates-not-requested',

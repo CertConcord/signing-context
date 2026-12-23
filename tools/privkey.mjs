@@ -67,7 +67,7 @@ function importable(set, privateKey) {
     tl(0x04, privateKey)]));
 }
 
-export function bindPrivateKey(keyDer, certificateDer) {
+export function bindPrivateKey(keyDer, certificateDer, settings = {}) {
   let key, form;
   try {
     key = parse(keyDer);
@@ -94,7 +94,7 @@ export function bindPrivateKey(keyDer, certificateDer) {
   }
   assert.equal(derived.length, set.publicKey);
   if (key.publicKey && !(key.publicKey[0] === 0 && key.publicKey.subarray(1).equals(derived))) return {result: 'public-key-mismatch'};
-  const certified = certifiedKey(certificateDer);
+  const certified = certifiedKey(certificateDer, settings);
   if (certified.result !== 'certified') return {result: certified.result};
   if (certified.algo !== set.oid || !certified.publicKey.equals(derived)) return {result: 'key-identity-mismatch'};
   return {result: 'bound', algo: set.oid, form: form.form, publicKey: derived};
