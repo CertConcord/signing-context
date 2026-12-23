@@ -24,14 +24,24 @@ import {parameterSets, verifyPure} from './mu.mjs';
 //      e. the issuer has no critical extension other than basicConstraints and keyUsage (unknown, name constraints
 //         and policy extensions give chain-unsupported), basicConstraints with cA true, and keyCertSign when keyUsage
 //         is present (RFC 5280 sections 4.2.1.9 and 4.2.1.3); the issuer key is read with the SPKI rules only;
-//      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m)).
+//      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m));
+//      g. key identifiers: the AKI of element i and the SKI of the issuer are parsed here, and a malformed value gives
+//         chain-malformed at this step. When both an AKI keyIdentifier and the SKI are present they must be byte-equal,
+//         and an AKI authorityCertSerialNumber must equal the issuer serial number; otherwise the result is
+//         chain-key-identifier-mismatch. Path validation (RFC 5280 section 6.1) does not compare key identifiers and
+//         section 4.2.1.1 uses them for path building, so after a verified signature this result does not show that
+//         the issuance is false: it means that a verifier which builds paths by key identifier or issuer serial number
+//         may not build this chain; some verifiers do not build such a chain. A legal cross certificate for the same CA key has another
+//         serial number and also gives it. An absent AKI, keyIdentifier, serial number or SKI is not compared and not
+//         refused, and authorityCertIssuer is read but not compared.
 //   6. a self-issued last element whose tbsCertificate and outer algorithms agree must verify under its own key, or
 //      the result is chain-unsupported: self-issued is not self-signed, and with no issuer in the array a key
 //      rollover certificate (the new key signed by the old one) cannot be told from a broken root. A last element
-//      that is not self-issued is accepted.
+//      that is not self-issued is accepted. A self-signed last element with both an AKI keyIdentifier and an SKI must
+//      have them equal, or the result is chain-key-identifier-mismatch.
 const MAX = 8;
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, {oid, ...set}]));
-const BASIC_CONSTRAINTS = '551d13', KEY_USAGE = '551d0f';
+const BASIC_CONSTRAINTS = '551d13', KEY_USAGE = '551d0f', AKI = '551d23', SKI = '551d0e';
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
 function kids(der, node) {
@@ -96,7 +106,7 @@ function parse(der) {
   return {
     der, tbs: raw(der, tbs), tbsSigAlg: raw(der, t[i + 1]), sigAlg: raw(der, sigAlg),
     sigOid: body(der, sigOid).toString('hex'), sigParams: sigParams.length === 1,
-    issuer: raw(der, t[i + 2]), subject: raw(der, t[i + 4]),
+    serial: body(der, t[i]), issuer: raw(der, t[i + 2]), subject: raw(der, t[i + 4]),
     keyOid: body(der, keyOid).toString('hex'), keyParams: keyParams.length === 1, keyBits: bitString(der, keyBits),
     signature: signatureBits(der, sigValue), ext
   };
@@ -131,6 +141,36 @@ function keyUsage(c) {
   const b = tlv(c.der, x.value.start, x.value.end);
   need(b.tag === 0x03 && b.next === x.value.end, 'keyUsage');
   return bitString(c.der, b);
+}
+
+// SubjectKeyIdentifier ::= KeyIdentifier (OCTET STRING); null when absent.
+function subjectKeyId(c) {
+  const x = c.ext.get(SKI);
+  if (!x) return null;
+  const o = tlv(c.der, x.value.start, x.value.end);
+  need(o.tag === 0x04 && o.next === x.value.end, 'SKI');
+  return body(c.der, o);
+}
+// AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0] OPTIONAL, authorityCertIssuer [1] OPTIONAL,
+//   authorityCertSerialNumber [2] OPTIONAL }, with [1] and [2] both present or both absent (X.509 section 9.2.2.1).
+function authorityKeyId(c) {
+  const x = c.ext.get(AKI);
+  if (!x) return {keyId: null, serial: null};
+  const seq = tlv(c.der, x.value.start, x.value.end);
+  need(seq.tag === 0x30 && seq.next === x.value.end, 'AKI');
+  const p = kids(c.der, seq);
+  let k = 0, keyId = null, issuerNames = null, serial = null;
+  if (p[k]?.tag === 0x80) keyId = body(c.der, p[k++]);
+  if (p[k]?.tag === 0xa1) issuerNames = p[k++];
+  if (p[k]?.tag === 0x82) serial = body(c.der, p[k++]);
+  need(k === p.length, 'AKI fields');
+  need((issuerNames === null) === (serial === null), 'AKI issuer and serial');
+  return {keyId, serial};
+}
+function keyIdentifiersAgree(c, issuer) {
+  const a = authorityKeyId(c), s = subjectKeyId(issuer);
+  if (a.keyId !== null && s !== null && !a.keyId.equals(s)) return false;
+  return a.serial === null || a.serial.equals(issuer.serial);
 }
 
 // The ML-DSA key of a certificate under the SPKI rules only (RFC 9881 section 2), or null for another algorithm.
@@ -182,11 +222,14 @@ export function checkChain(request, response) {
       // Non-self-issued intermediates between the end entity and this issuer (RFC 5280 section 6.1.4 (l), (m)).
       const below = certs.slice(1, i + 1).filter(x => !selfIssued(x)).length;
       if (bc.pathLen !== null && BigInt(below) > bc.pathLen) return {result: 'chain-path-length'};
+      if (!keyIdentifiersAgree(c, issuer)) return {result: 'chain-key-identifier-mismatch'};
     }
     const last = certs.at(-1);
     if (selfIssued(last)) {
       if (!last.tbsSigAlg.equals(last.sigAlg)) return {result: 'chain-algorithm-mismatch'};
       if (signedBy(last, last) !== null || !verifies(last, last)) return {result: 'chain-unsupported'};
+      const a = authorityKeyId(last), s = subjectKeyId(last);
+      if (a.keyId !== null && s !== null && !a.keyId.equals(s)) return {result: 'chain-key-identifier-mismatch'};
     }
   } catch (e) {
     if (e instanceof Malformed) return {result: 'chain-malformed'};
@@ -197,10 +240,13 @@ export function checkChain(request, response) {
 
 const results = ['chain-consistent', 'chain-too-long', 'chain-repeated', 'chain-malformed', 'chain-algorithm-mismatch',
   'chain-unsupported', 'chain-name-mismatch', 'chain-signature-invalid', 'chain-issuer-not-ca', 'chain-path-length'];
+const keyIdentifierResults = ['chain-consistent', 'chain-key-identifier-mismatch', 'chain-malformed', 'chain-unsupported',
+  'chain-signature-invalid'];
 
-// Elements name a certificate of cert-key-cases.json or a variant of chain-cases.json. The variants were made once
+// Elements name a certificate of cert-key-cases.json or a variant of the corpus (chain-cases.json or
+// key-identifier-cases.json). The variants were made once
 // with the public RFC 9881 test keys of private-key-cases.json; they prove nothing about a real issuer.
-export function replayChainCases(doc, certKeyDoc) {
+export function replayChainCases(doc, certKeyDoc, kind = 'chain') {
   const der = ref => ref.certificate !== undefined ? certKeyDoc.certificates[ref.certificate].der : doc.certificates[ref.variant].der;
   const ids = new Set();
   for (const c of doc.cases) {
@@ -210,7 +256,9 @@ export function replayChainCases(doc, certKeyDoc) {
     response.cert.certificates = response.cert.certificates.map(der);
     assert.equal(checkChain(c.request, response).result, c.expect, c.id);
   }
-  for (const r of results) assert(doc.cases.some(c => c.expect === r), r);
-  assert(doc.cases.some(c => !results.includes(c.expect)), 'pass-through');
+  const required = kind === 'chain' ? results : keyIdentifierResults;
+  for (const r of required) assert(doc.cases.some(c => c.expect === r), r);
+  if (kind === 'chain') assert(doc.cases.some(c => !results.includes(c.expect)), 'pass-through');
+  else assert(doc.cases.every(c => required.includes(c.expect)), 'key identifier results');
   return doc.cases.length;
 }

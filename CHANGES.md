@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: key identifiers in chains
+
+- After the existing pair checks, an AKI keyIdentifier must equal the issuer SKI and an AKI authorityCertSerialNumber the issuer serial number when both values are present, or the result is `chain-key-identifier-mismatch`; absent values are not compared.
+- The result means that a verifier building paths by key identifier or serial number may not build the chain; it does not show a false issuance, and a legal cross certificate can give it.
+- Malformed AKI and SKI values of the compared pairs give `chain-malformed` at that step, and the results of chain-cases.json do not change.
+- The new `key-identifier-cases.json` corpus has 22 vectors whose certificates were made with public test keys and prove nothing about a real issuer.
+
 ## Draft 01 snapshot: chain consistency
 
 - In `certificates` "chain" mode the client checks that each element is issued by the next: equal signature algorithm fields, byte-equal names, a pure ML-DSA signature under the issuer key, and an issuer with cA, keyCertSign and an unexceeded pathLenConstraint.
