@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: certificate validity at signing
+
+- Before submission the client checks the selected certificate against the trusted current time, from notBefore through notAfter inclusive, under RFC 5280 section 4.1.2.5.
+- Certificate dates must use UTCTime through 2049 and GeneralizedTime from 2050 with seconds and Zulu time; other encodings, impossible calendar times, second 60 and an empty period are refused.
+- Returned `cert/validFrom` and `cert/validTo` must name the same instants, a malformed one has its own result, and they are required when `certInfo` is true; `cert/status` valid does not replace the date check.
+- The new `validity-cases.json` corpus has 43 vectors; the check does not establish the time at which an asynchronous service signs.
+
 ## Draft 01 snapshot: imported private keys
 
 - The service binds an imported ML-DSA private key to a credential only when its parameter set and derived public key equal the certified key of the credential certificate.
