@@ -37,12 +37,15 @@ export function members(buf, node) {
 const PRIMITIVE = new Set([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0c, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
   0x1a, 0x1b, 0x1c, 0x1e]);
 
-// A loop over an explicit stack, so that a deep nesting from the service gives a result and not a stack overflow.
-function element(buf, root) {
+// The rules of the walk for one element and everything inside it. A loop over an explicit stack, so that a deep nesting from the service gives a result and not a stack overflow.
+export function element(buf, root) {
   const stack = [root];
   while (stack.length) {
     const node = stack.pop();
     need((node.tag & 0xe0) !== 0x20 || !PRIMITIVE.has(node.tag & 0x1f), 'constructed form of a primitive type');
+    if (node.tag === 0x06) dotted(buf.subarray(node.start, node.end));
+    if (node.tag === 0x01) need(node.end - node.start === 1 && (buf[node.start] === 0x00 || buf[node.start] === 0xff), 'BOOLEAN');
+    if (node.tag === 0x05) need(node.end === node.start, 'NULL');
     if (node.tag === 0x02) {
       const n = node.end - node.start, a = buf[node.start], b = buf[node.start + 1];
       need(n >= 1, 'empty INTEGER');
@@ -65,11 +68,35 @@ function setOfOrder(buf, set) {
   }
 }
 
+// The form of a Name (RFC 5280 section 4.1.2.4): Name ::= SEQUENCE OF RelativeDistinguishedName,
+// RelativeDistinguishedName ::= SET SIZE (1..MAX) OF AttributeTypeAndValue, and AttributeTypeAndValue ::= SEQUENCE
+// { type OBJECT IDENTIFIER, value ANY }, with a DER type and the members of each SET OF in order (X.690 section
+// 11.6). Not checked here: the value, which only has to pass element() above, whether the type is known, and a type
+// repeated in one RDN. An empty Name is accepted, in the issuer, the subject and a directoryName. Returns the number of RDNs.
+export function name(buf, node) {
+  need(node?.tag === 0x30, 'Name');
+  const rdns = members(buf, node);
+  for (const rdn of rdns) {
+    need(rdn.tag === 0x31, 'RelativeDistinguishedName');
+    const a = members(buf, rdn);
+    need(a.length >= 1, 'empty RelativeDistinguishedName');
+    for (const x of a) {
+      const m = x.tag === 0x30 ? members(buf, x) : [];
+      need(m.length === 2 && m[0].tag === 0x06, 'AttributeTypeAndValue');
+      dotted(buf.subarray(m[0].start, m[0].end));
+    }
+    setOfOrder(buf, rdn);
+  }
+  return rdns.length;
+}
+
 // Walks every element of a certificate. Extension values and BIT STRING contents are opaque octets here. Checked:
 // each length is minimal and each element fits its parent (tlv); an INTEGER has at least one octet and is minimal
-// (section 8.3.2); a universal string, INTEGER, BOOLEAN, OBJECT IDENTIFIER, NULL or time is primitive; and the
-// members of each SET OF in the issuer and subject Names are in order. The form of the times (section 11.8) is left
-// to the validity checks, and the character content of names is not checked.
+// (section 8.3.2); an OBJECT IDENTIFIER is DER (section 8.19), so an extension is not hidden under another encoding of
+// its identifier; a BOOLEAN is the one octet 0x00 or 0xff (sections 8.2.1 and 11.1); a NULL is empty (section 8.8); a
+// universal string, INTEGER, BOOLEAN, OBJECT IDENTIFIER, NULL or time is primitive; and the issuer and subject have
+// the form of a Name. The form of the times (section 11.8) is left to the validity checks,
+// and the character content of names is not checked.
 export function walkCertificate(der) {
   const top = tlv(der, 0, der.length);
   need(top.tag === 0x30 && top.next === der.length, 'trailing bytes');
@@ -77,8 +104,24 @@ export function walkCertificate(der) {
   const [tbs] = members(der, top);
   if (tbs?.tag !== 0x30) return;
   const t = members(der, tbs), i = t[0]?.tag === 0xa0 ? 1 : 0;
-  for (const name of [t[i + 2], t[i + 4]]) {
-    if (name?.tag !== 0x30) continue;
-    for (const rdn of members(der, name)) if (rdn.tag === 0x31) setOfOrder(der, rdn);
+  name(der, t[i + 2]);
+  name(der, t[i + 4]);
+}
+
+// A DER OBJECT IDENTIFIER in dotted form: at least one content octet, no subidentifier that starts with 0x80, and a
+// last octet that ends a subidentifier (X.690 section 8.19).
+export function dotted(bytes) {
+  need(bytes.length >= 1 && (bytes.at(-1) & 0x80) === 0, 'object identifier');
+  const arcs = [];
+  let v = 0n, first = true;
+  for (let k = 0; k < bytes.length; k++) {
+    if (v === 0n) need(bytes[k] !== 0x80, 'object identifier');
+    v = v << 7n | BigInt(bytes[k] & 0x7f);
+    if (bytes[k] & 0x80) continue;
+    if (first) arcs.push(v < 80n ? v / 40n : 2n, v < 80n ? v % 40n : v - 80n);
+    else arcs.push(v);
+    first = false;
+    v = 0n;
   }
+  return arcs.join('.');
 }

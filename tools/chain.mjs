@@ -4,8 +4,8 @@ import {walkCertificate} from './der.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
 import {certificateValidity, checkValidity} from './validity.mjs';
-import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString, keyUsageValue,
-  kids, readExtensions, subjectKeyIdValue} from './extensions.mjs';
+import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString,
+  certificateExtensions, keyUsageValue, kids, subjectKeyIdValue} from './extensions.mjs';
 
 // Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
 // using only the parts of RFC 5280 section 6.1 that need no trust anchor. The result gives no trust decision, does not
@@ -16,7 +16,8 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //   1. selection   selectCertificate; its result passes through.
 //   2. length      at most 8 elements (a profile bound), before any parsing.
 //   3. repeats     no two elements with the same encoding.
-//   4. parsing     every element is a DER certificate.
+//   4. parsing     every element passes the certificate walk of der.mjs and certificateExtensions of extensions.mjs,
+//                  repeats no extension, and has a signatureValue without unused bits; the later steps read the extension values that they use.
 //   5. each pair (element i, its issuer element i + 1), from the end entity up:
 //      a. the tbsCertificate signature field equals the outer signatureAlgorithm;
 //      b. an issuer key that is not ML-DSA gives chain-unsupported (RSA, ECDSA, SLH-DSA or composite CAs are legal
@@ -25,9 +26,12 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //      c. the issuer name of element i is byte-equal to the subject of element i + 1 (a profile rule; the comparison
 //         rules of RFC 5280 section 7.1 are not applied);
 //      d. the signature of element i verifies as pure ML-DSA over its DER tbsCertificate under the issuer key;
-//      e. the issuer has no critical extension other than basicConstraints and keyUsage (unknown, name constraints
-//         and policy extensions give chain-unsupported), basicConstraints with cA true, and keyCertSign when keyUsage
-//         is present (RFC 5280 sections 4.2.1.9 and 4.2.1.3); the issuer key is read with the SPKI rules only;
+//      e. the issuer has no critical extension other than basicConstraints and keyUsage, and no nameConstraints,
+//         policyConstraints or inhibitAnyPolicy, critical or not, because RFC 5280 section 6.1.4 (g), (i) and (j)
+//         apply them whenever they are present and this check does not; each gives chain-unsupported and its value is
+//         not read. certificatePolicies and policyMappings that are not critical are skipped: no policy is processed;
+//         then basicConstraints with cA true, and keyCertSign when keyUsage is present (RFC 5280 sections 4.2.1.9 and
+//         4.2.1.3); the issuer key is read with the SPKI rules only;
 //      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m));
 //      g. key identifiers: the AKI of element i and the SKI of the issuer are parsed here, and a malformed value gives
 //         chain-malformed at this step. When both an AKI keyIdentifier and the SKI are present they must be byte-equal,
@@ -38,12 +42,15 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //         may not build this chain; some verifiers do not build such a chain. A legal cross certificate for the same CA key has another
 //         serial number and also gives it. An absent AKI, keyIdentifier, serial number or SKI is not compared and not
 //         refused, and authorityCertIssuer is read but not compared.
+//   An element is self-issued when its own issuer and subject are byte-equal, the rule of step 5c.
 //   6. a self-issued last element whose tbsCertificate and outer algorithms agree must verify under its own key, or
 //      the result is chain-unsupported: self-issued is not self-signed, and with no issuer in the array a key
 //      rollover certificate (the new key signed by the old one) cannot be told from a broken root. A last element
 //      that is not self-issued is accepted. A self-signed last element with both an AKI keyIdentifier and an SKI must
 //      have them equal, or the result is chain-key-identifier-mismatch.
 const MAX = 8;
+// nameConstraints, policyConstraints and inhibitAnyPolicy.
+const PATH_CONSTRAINTS = new Set(['551d1e', '551d24', '551d36']);
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, {oid, ...set}]));
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const raw = (der, node) => der.subarray(node.off, node.end);
@@ -73,15 +80,9 @@ function parse(der) {
   const [sigOid, ...sigParams] = kids(der, t[i + 1]);         // the tbsCertificate signature field
   need(sigOid?.tag === 0x06 && sigParams.length <= 1, 'signature algorithm');
   const ext = new Map();
-  const tail = t.slice(i + 6);
-  const e = tail.find(x => x.tag === 0xa3);
-  if (e) {
-    const [list, ...extRest] = kids(der, e);
-    need(list?.tag === 0x30 && extRest.length === 0, 'extensions');
-    for (const {id, critical, value} of readExtensions(der, list)) {
-      need(!ext.has(id), 'repeated extension');
-      ext.set(id, {critical, value});
-    }
+  for (const {id, critical, value} of certificateExtensions(der, t)) {
+    need(!ext.has(id), 'repeated extension');
+    ext.set(id, {critical, value});
   }
   return {
     der, tbs: raw(der, tbs), tbsSigAlg: raw(der, t[i + 1]), sigAlg: raw(der, sigAlg),
@@ -158,7 +159,9 @@ export function checkChain(request, response, settings = {}) {
       if (alg) return {result: alg};
       if (!c.issuer.equals(issuer.subject)) return {result: 'chain-name-mismatch'};
       if (!verifies(c, issuer)) return {result: 'chain-signature-invalid'};
-      for (const [id, x] of issuer.ext) if (x.critical && id !== BASIC_CONSTRAINTS && id !== KEY_USAGE) return {result: 'chain-unsupported'};
+      for (const [id, x] of issuer.ext) {
+        if (PATH_CONSTRAINTS.has(id) || x.critical && id !== BASIC_CONSTRAINTS && id !== KEY_USAGE) return {result: 'chain-unsupported'};
+      }
       const bc = basicConstraints(issuer), ku = keyUsage(issuer);
       if (!bc.cA || (ku !== null && !bit(ku, 5))) return {result: 'chain-issuer-not-ca'};
       // Non-self-issued intermediates between the end entity and this issuer (RFC 5280 section 6.1.4 (l), (m)).

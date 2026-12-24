@@ -7,7 +7,8 @@ import {selectCertificate} from './credinfo.mjs';
 //   1. selection    selectCertificate; its result passes through unchanged.
 //   2. dates        notBefore and notAfter of the first element under RFC 5280 section 4.1.2.5: UTCTime YYMMDDHHMMSSZ
 //                   (YY of 50 or more is 19YY, else 20YY) through 2049, GeneralizedTime YYYYMMDDHHMMSSZ from 2050, a
-//                   real calendar time, and second 60 refused as a rule of this profile.
+//                   real calendar time, and second 60 refused as a rule of this profile. checkChainValidity of
+//                   chain.mjs reads the CA validity periods with the same function.
 //   3. CSC fields   cert/validFrom and cert/validTo of CSC API 2.2.0 section 11.6: GeneralizedTime strings for the same
 //                   instants; REQUIRED when certInfo is true.
 //   4. clock        the trusted current time in whole seconds since 1970 (the caller drops a fraction, because notAfter

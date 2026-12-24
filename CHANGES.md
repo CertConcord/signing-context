@@ -2,6 +2,29 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: certificate form and chain checks
+
+- An extension whose identifier is not DER is refused. Before, a non-critical one was read as an unknown extension and skipped, so a certificate with a keyUsage of keyEncipherment alone, an extendedKeyUsage of id-kp-serverAuth alone or a repeated keyUsage written that way was certified; now it gives `malformed-der`. The same rule holds for every OBJECT IDENTIFIER that the certificate walk reaches.
+- A BOOLEAN other than the one octet 0x00 or 0xff and a NULL with content are refused in the same places. Before, both were accepted as a signature algorithm parameter.
+- The certified key refuses a signatureAlgorithm of more than two members and a signatureValue that is not a DER BIT STRING. Before, it accepted both. Only the chain check requires a signature without unused bits, as before.
+- A fault in one of these values or fields gives `malformed-der`, and `chain-malformed` for a chain issuer.
+- The certified key does not interpret the parameter of signatureAlgorithm; the chain check still requires it to be absent.
+- A second extensions field is refused. Before, only the first was read, so a critical extension in a second one was not refused.
+- After subjectPublicKeyInfo only issuerUniqueID, subjectUniqueID and extensions are accepted, each at most once, in this order and in its DER form, and the extensions field holds one SEQUENCE of at least one extension.
+- The version field holds one INTEGER of value 1 or 2; unique identifiers need version 2 or 3 and extensions need version 3.
+- A fault in the version, the unique identifiers or the extensions field gives `malformed-der`, before any keyUsage result, and `chain-malformed` for a chain issuer.
+- The draft lists what the certified key does not check: that the version is 3, the content of a unique identifier, and that the two signature algorithm fields are equal, which the chain check compares.
+- The issuer and subject of the selected certificate and of every chain element, and each directoryName that is read, must have the form of a Name: a SEQUENCE of RDNs, each a non-empty SET in DER order of AttributeTypeAndValue, each a SEQUENCE of exactly a DER OBJECT IDENTIFIER and one value; a fault gives `malformed-der`, and `chain-malformed` for a chain issuer.
+- A directoryName that holds an empty Name is accepted.
+- The draft lists what is not checked in a Name: the attribute value beyond the rules of the walk, whether the type is known, a type repeated in one RDN, and an empty issuer or subject.
+- Each GeneralName of a critical subjectAltName, and of the authorityCertIssuer of every authorityKeyIdentifier that is read, must have the form of its choice, with the rules of the certificate walk inside a constructed name, a DER OBJECT IDENTIFIER and a constructed [0] of one element in otherName, one SEQUENCE in directoryName and a DER registeredID; a fault gives `malformed-der`, and `chain-malformed` in the chain check, which reads the authorityKeyIdentifier of each element below an issuer and of a self-issued last element.
+- An empty authorityCertIssuer is refused in the same way.
+- The draft lists what is not checked in GeneralNames: the characters of string names, the length of iPAddress, and, beyond the rules of the walk, the attribute values of a directoryName and the inside of x400Address and ediPartyName.
+- The draft now says that an empty string name in GeneralNames is accepted, and that an extension value that is not read is not checked for valid BER either. The results do not change.
+- A chain issuer with nameConstraints, policyConstraints or inhibitAnyPolicy gives `chain-unsupported`, critical or not. Before, one that was not critical was skipped, so a chain whose CA excludes the name of the signer gave `chain-consistent`, although path validation under RFC 5280 can refuse it.
+- The draft now says that the certificatePolicies and policyMappings of an issuer are not checked when not critical, that an element is self-issued when its issuer and subject are byte-equal, and that a second of 60 is refused in a CA validity period too. These results do not change.
+- New corpora, whose certificates were made with public test keys and prove nothing about a real issuer: `issuer-constraint-cases.json` (37 vectors), `primitive-der-cases.json` (91), `tbs-structure-cases.json` (92), `name-form-cases.json` (100) and `general-names-cases.json` (70); the existing corpora do not change.
+
 ## Draft 01 snapshot: certificate DER walk
 
 - `cert/serialNumber` is compared by value with the serial number read as a DER INTEGER, so a negative serial number gives `serial-number-mismatch` with every string; the certified key result of such a certificate does not change.

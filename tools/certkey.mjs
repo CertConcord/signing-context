@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import {parameterSets} from './mu.mjs';
 import {pqClaim} from './pqclaim.mjs';
 import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME, authorityKeyIdValue,
-  basicConstraintsValue, generalNamesValue, keyUsageValue, readExtensions, subjectKeyIdValue} from './extensions.mjs';
+  basicConstraintsValue, bitString, certificateExtensions, generalNamesValue, keyUsageValue,
+  subjectKeyIdValue} from './extensions.mjs';
 
 // The certified identifier and public key of the selected key, read from its certificate under RFC 9881
-// sections 2, 4 and 5 and RFC 5280 sections 4.2.1.3 and 4.2.1.12. Only what those rules need is read.
+// sections 2, 4 and 5 and RFC 5280 sections 4.2.1.3 and 4.2.1.12. The whole certificate is walked, and
+// the form of its version, trailing fields, signatureAlgorithm and signatureValue is checked; beyond that, only what
+// those rules need is interpreted.
 // The results come in this order: malformed-der (the whole certificate, including each Extension, the keyUsage and
 // extendedKeyUsage values, and the value of a critical basicConstraints, authorityKeyIdentifier,
 // subjectKeyIdentifier or subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
@@ -29,7 +32,7 @@ const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation
 const documentSigningBits = [0, 1];          // digitalSignature, nonRepudiation
 const DOCUMENT_SIGNING = '1.3.6.1.5.5.7.3.36', ANY = '2.5.29.37.0', EMAIL = '1.3.6.1.5.5.7.3.4', CODE = '1.3.6.1.5.5.7.3.3';
 
-import {Malformed, tlv, walkCertificate} from './der.mjs';
+import {Malformed, dotted, tlv, walkCertificate} from './der.mjs';
 export {Malformed, tlv};
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
@@ -54,24 +57,19 @@ export function parseCertificate(der) {
   need(t[i]?.tag === 0x02, 'serial');
   for (let k = 1; k <= 5; k++) need(t[i + k]?.tag === 0x30, 'tbs field');
   const spki = t[i + 5];
-  const extensions = t.slice(i + 6).find(x => x.tag === 0xa3);
   const [alg, key, ...spkiRest] = children(der, spki);
   need(spkiRest.length === 0 && alg?.tag === 0x30 && key?.tag === 0x03, 'spki');
   const [oid, ...params] = children(der, alg);
   need(oid?.tag === 0x06 && params.length <= 1, 'algorithm');
-  const [sigOid] = children(der, sigAlg);
-  need(sigOid?.tag === 0x06, 'signature algorithm');
+  const [sigOid, ...sigParams] = children(der, sigAlg);
+  need(sigOid?.tag === 0x06 && sigParams.length <= 1, 'signature algorithm');
   const keyUsages = [], extendedKeyUsages = [], others = [];
-  if (extensions) {
-    const [list, ...extRest] = children(der, extensions);
-    need(list?.tag === 0x30 && extRest.length === 0, 'extensions');
-    for (const {id, critical, value} of readExtensions(der, list)) {
-      if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
-      else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
-      else {
-        if (critical && id in readers) readers[id](der, value);
-        others.push({id, critical});
-      }
+  for (const {id, critical, value} of certificateExtensions(der, t)) {
+    if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
+    else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
+    else {
+      if (critical && id in readers) readers[id](der, value);
+      others.push({id, critical});
     }
   }
   return {
@@ -81,7 +79,7 @@ export function parseCertificate(der) {
     parametersPresent: params.length === 1,
     keyBits: der.subarray(key.start, key.end),
     signatureAlgorithm: der.subarray(sigOid.start, sigOid.end).toString('hex'),
-    signatureBits: der.subarray(sigValue.start, sigValue.end),
+    signatureBits: bitString(der, sigValue),
     keyUsages,
     extendedKeyUsages,
     others
@@ -100,21 +98,6 @@ function purposes(der, value) {
     need(oid.tag === 0x06, 'KeyPurposeId');
     return dotted(der.subarray(oid.start, oid.end));
   });
-}
-function dotted(bytes) {
-  need(bytes.length >= 1 && (bytes.at(-1) & 0x80) === 0, 'object identifier');
-  const arcs = [];
-  let v = 0n, first = true;
-  for (let k = 0; k < bytes.length; k++) {
-    if (v === 0n) need(bytes[k] !== 0x80, 'object identifier');
-    v = v << 7n | BigInt(bytes[k] & 0x7f);
-    if (bytes[k] & 0x80) continue;
-    if (first) arcs.push(v < 80n ? v / 40n : 2n, v < 80n ? v % 40n : v - 80n);
-    else arcs.push(v);
-    first = false;
-    v = 0n;
-  }
-  return arcs.join('.');
 }
 function bitSet(bits, n) {
   const unused = bits[0];

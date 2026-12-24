@@ -1,8 +1,8 @@
-import {Malformed, tlv} from './der.mjs';
+import {Malformed, dotted, element, name, tlv} from './der.mjs';
 
 // Readers of the certificate extensions that this component recognizes, shared by certkey.mjs and chain.mjs. Each
-// reader takes the DER buffer and the extnValue OCTET STRING node and throws Malformed when the value is not DER of
-// its RFC 5280 syntax.
+// reader takes the DER buffer and the extnValue OCTET STRING node and throws Malformed when the value breaks the
+// rules that its comment gives.
 export const KEY_USAGE = '551d0f', EXT_KEY_USAGE = '551d25', BASIC_CONSTRAINTS = '551d13', AKI = '551d23',
   SKI = '551d0e', SUBJECT_ALT_NAME = '551d11';
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
@@ -22,7 +22,7 @@ const only = (der, value, tag, why) => {
 // Extensions ::= SEQUENCE SIZE (1..MAX) OF Extension; Extension ::= SEQUENCE { extnID OBJECT IDENTIFIER,
 // critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }. In DER a DEFAULT value is omitted (RFC 5280 Appendix B),
 // so critical is either absent or TRUE encoded as the single byte 0xff. Repeats are left to the caller.
-export function readExtensions(der, list) {
+function readExtensions(der, list) {
   return kids(der, list).map(x => {
     need(x.tag === 0x30, 'extension');
     const p = kids(der, x);
@@ -30,6 +30,37 @@ export function readExtensions(der, list) {
     if (p.length === 3) need(p[1].tag === 0x01 && p[1].end - p[1].start === 1 && der[p[1].start] === 0xff, 'critical DEFAULT FALSE');
     return {id: body(der, p[0]).toString('hex'), critical: p.length === 3, value: p.at(-1)};
   });
+}
+
+// The extensions of a certificate from the members of its tbsCertificate, or none. RFC 5280 section 4.1: version [0]
+// EXPLICIT DEFAULT v1 comes first, and after subjectPublicKeyInfo come only issuerUniqueID [1] and subjectUniqueID [2],
+// IMPLICIT BIT STRINGs and so primitive, and extensions [3] EXPLICIT, each at most once and in this order. DER omits
+// version 1. Unique identifiers need version 2 or 3, extensions need version 3 (section 4.1.2.1), and the extension
+// list is not empty. Not checked: the content of a unique identifier, and that a certificate has version 3.
+export function certificateExtensions(der, t) {
+  const i = t[0]?.tag === 0xa0 ? 1 : 0;
+  let version = 1;
+  if (i === 1) {
+    const v = kids(der, t[0]);
+    need(v.length === 1 && v[0].tag === 0x02, 'version');
+    const b = body(der, v[0]);
+    need(b.length === 1 && (b[0] === 1 || b[0] === 2), 'version value');
+    version = b[0] + 1;
+  }
+  const tail = t.slice(i + 6);
+  let k = 0;
+  if (tail[k]?.tag === 0x81) k++;
+  if (tail[k]?.tag === 0x82) k++;
+  need(k === 0 || version >= 2, 'unique identifier in version 1');
+  const field = tail[k]?.tag === 0xa3 ? tail[k++] : null;
+  need(k === tail.length, 'fields after subjectPublicKeyInfo');
+  if (field === null) return [];
+  need(version === 3, 'extensions without version 3');
+  const [list, ...rest] = kids(der, field);
+  need(list?.tag === 0x30 && rest.length === 0, 'extensions');
+  const extensions = readExtensions(der, list);
+  need(extensions.length >= 1, 'empty Extensions');
+  return extensions;
 }
 
 // A DER BIT STRING: an unused-bit count of 0 to 7, 0 when there is no content, and unused bits zero
@@ -74,22 +105,51 @@ export const subjectKeyIdValue = (der, value) => body(der, only(der, value, 0x04
 
 // AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0] OPTIONAL, authorityCertIssuer [1] OPTIONAL,
 //   authorityCertSerialNumber [2] OPTIONAL }, with [1] and [2] both present or both absent (X.509 section 9.2.2.1).
+// authorityCertIssuer [1] IMPLICIT GeneralNames is read with generalNames.
 export function authorityKeyIdValue(der, value) {
   const p = kids(der, only(der, value, 0x30, 'AKI'));
   let k = 0, keyId = null, issuerNames = null, serial = null;
   if (p[k]?.tag === 0x80) keyId = body(der, p[k++]);
-  if (p[k]?.tag === 0xa1) issuerNames = p[k++];
+  if (p[k]?.tag === 0xa1) generalNames(der, issuerNames = p[k++]);
   if (p[k]?.tag === 0x82) serial = body(der, p[k++]);
   need(k === p.length, 'AKI fields');
   need((issuerNames === null) === (serial === null), 'AKI issuer and serial');
   return {keyId, serial};
 }
 
-// SubjectAltName ::= GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName, each a context tag [0] to [8]
-// (RFC 5280 section 4.2.1.6). The names are read as elements only and not compared with anything.
-export function generalNamesValue(der, value) {
-  const p = kids(der, only(der, value, 0x30, 'subjectAltName'));
-  need(p.length >= 1, 'empty subjectAltName');
-  for (const n of p) need((n.tag & 0xc0) === 0x80 && (n.tag & 0x1f) <= 8, 'GeneralName');
+// GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName (RFC 5280 section 4.2.1.6). Each GeneralName is a context
+// tag [0] to [8] in the form that DER gives its choice: otherName [0], x400Address [3], directoryName [4] and
+// ediPartyName [5] are constructed; rfc822Name [1], dNSName [2], uniformResourceIdentifier [6], iPAddress [7] and
+// registeredID [8] are primitive. The rules of the certificate walk apply inside a constructed name. OtherName ::=
+// SEQUENCE { type-id OBJECT IDENTIFIER, value [0] EXPLICIT ANY }: exactly a DER OBJECT IDENTIFIER and a constructed
+// [0] that holds one element. directoryName holds exactly one Name, which may be empty, in
+// the form that der.mjs name() checks, and registeredID is a DER OBJECT IDENTIFIER.
+// Not checked: the characters of the string names, so that an empty one is accepted, the length of iPAddress, and,
+// beyond the rules of the walk, the attribute values of a directoryName and the inside of x400Address and ediPartyName. No name is compared with anything.
+const CONSTRUCTED_NAMES = new Set([0, 3, 4, 5]);
+function generalNames(der, node) {
+  const p = kids(der, node);
+  need(p.length >= 1, 'empty GeneralNames');
+  for (const n of p) {
+    const choice = n.tag & 0x1f;
+    need((n.tag & 0xc0) === 0x80 && choice <= 8, 'GeneralName');
+    need((n.tag & 0x20) === 0x20 === CONSTRUCTED_NAMES.has(choice), 'GeneralName form');
+    if (n.tag & 0x20) element(der, n);
+    if (choice === 0) {
+      const m = kids(der, n);
+      need(m.length === 2 && m[0].tag === 0x06 && m[1].tag === 0xa0, 'otherName');
+      dotted(body(der, m[0]));
+      need(kids(der, m[1]).length === 1, 'otherName value');
+    }
+    if (choice === 4) {
+      const m = kids(der, n);
+      need(m.length === 1, 'directoryName');
+      name(der, m[0]);
+    }
+    if (choice === 8) dotted(body(der, n));
+  }
   return p.length;
 }
+
+// SubjectAltName ::= GeneralNames.
+export const generalNamesValue = (der, value) => generalNames(der, only(der, value, 0x30, 'subjectAltName'));

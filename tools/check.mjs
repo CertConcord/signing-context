@@ -13,7 +13,8 @@ import {replayCertKeyCases} from './certkey.mjs';
 import {replayCredentialInfoCases} from './credinfo.mjs';
 import {replayPrivateKeyCases} from './privkey.mjs';
 import {replayChainCases} from './chain.mjs';
-import {replayCriticalExtensionCases, replayDerWalkCases, replayEkuCases} from './eku.mjs';
+import {replayCriticalExtensionCases, replayDerWalkCases, replayEkuCases, replayGeneralNamesCases, replayNameFormCases, replayPrimitiveDerCases, replayTbsStructureCases,
+  replayIssuerConstraintCases} from './eku.mjs';
 import {replaySignResultCases} from './signresult.mjs';
 import {replayValidityCases} from './validity.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -41,6 +42,11 @@ const chainValidityCount=replayChainCases(json('chain-validity-cases.json'), jso
 const ekuCount=replayEkuCases(json('eku-cases.json'), json('private-key-cases.json'));
 const criticalCount=replayCriticalExtensionCases(json('critical-extension-cases.json'), json('private-key-cases.json'));
 const derCount=replayDerWalkCases(json('certificate-der-cases.json'), json('private-key-cases.json'));
+const namesCount=replayGeneralNamesCases(json('general-names-cases.json'), json('private-key-cases.json'));
+const nameFormCount=replayNameFormCases(json('name-form-cases.json'), json('private-key-cases.json'));
+const tbsCount=replayTbsStructureCases(json('tbs-structure-cases.json'), json('private-key-cases.json'));
+const primitiveCount=replayPrimitiveDerCases(json('primitive-der-cases.json'), json('private-key-cases.json'));
+const issuerConstraintCount=replayIssuerConstraintCases(json('issuer-constraint-cases.json'), json('private-key-cases.json'));
 for(const s of json('sources.json').sources){assert(s.url.startsWith('https://'));assert(/^[a-f0-9]{64}$/.test(s.sha256));}
 function walk(dir=''){for(const e of readdirSync(join(root,dir),{withFileTypes:true})){if(['.git','.runtime','node_modules'].includes(e.name))continue;const p=join(dir,e.name);if(e.isDirectory())walk(p);else{const t=readFileSync(join(root,p),'utf8');assert(!/\p{Script=Han}/u.test(t),p);assert(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(t),p);assert(!/github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}/.test(t),p);}}}
 // Every module of tools except this one has no side effects and can be imported first, alone.
@@ -48,4 +54,4 @@ for(const m of readdirSync(new URL('.', import.meta.url)).filter(f=>f.endsWith('
   const r=spawnSync(process.execPath,['--input-type=module','-e',`await import(${JSON.stringify(new URL(m, import.meta.url).href)})`],{encoding:'utf8'});
   assert.equal(r.status,0,m+' imported alone: '+r.stderr);
 }
-walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors, ${credentialInfoCount} credential-info vectors, ${privateKeyCount} private-key vectors, ${validityCount} validity vectors, ${signResultCount} signHash result vectors, ${chainCount} chain vectors, ${keyIdentifierCount} key-identifier vectors, ${chainValidityCount} chain validity vectors, ${ekuCount} extended key usage vectors, ${criticalCount} critical extension vectors and ${derCount} certificate DER vectors verified`);
+walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors, ${credentialInfoCount} credential-info vectors, ${privateKeyCount} private-key vectors, ${validityCount} validity vectors, ${signResultCount} signHash result vectors, ${chainCount} chain vectors, ${keyIdentifierCount} key-identifier vectors, ${chainValidityCount} chain validity vectors, ${ekuCount} extended key usage vectors, ${criticalCount} critical extension vectors, ${derCount} certificate DER vectors, ${namesCount} GeneralNames vectors, ${nameFormCount} Name form vectors, ${tbsCount} TBSCertificate structure vectors, ${primitiveCount} primitive content vectors and ${issuerConstraintCount} issuer constraint vectors verified`);
