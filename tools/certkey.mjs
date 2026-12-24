@@ -29,7 +29,7 @@ const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation
 const documentSigningBits = [0, 1];          // digitalSignature, nonRepudiation
 const DOCUMENT_SIGNING = '1.3.6.1.5.5.7.3.36', ANY = '2.5.29.37.0', EMAIL = '1.3.6.1.5.5.7.3.4', CODE = '1.3.6.1.5.5.7.3.3';
 
-import {Malformed, tlv} from './der.mjs';
+import {Malformed, tlv, walkCertificate} from './der.mjs';
 export {Malformed, tlv};
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
@@ -44,6 +44,7 @@ function children(buf, node) {
 }
 
 export function parseCertificate(der) {
+  walkCertificate(der);
   const top = tlv(der, 0, der.length);
   need(top.tag === 0x30 && top.next === der.length, 'trailing bytes');
   const [tbs, sigAlg, sigValue, ...rest] = children(der, top);

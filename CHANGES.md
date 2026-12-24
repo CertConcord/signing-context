@@ -2,6 +2,13 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01 snapshot: certificate DER walk
+
+- `cert/serialNumber` is compared by value with the serial number read as a DER INTEGER, so a negative serial number gives `serial-number-mismatch` with every string; the certified key result of such a certificate does not change.
+- The certified key and the chain check walk every element of a certificate: a non-minimal length, an element beyond its parent, an empty or non-minimal INTEGER, a constructed form of a primitive universal type, or a SET OF out of order in the issuer or subject Name gives `malformed-der`, and `chain-malformed` for a chain issuer.
+- The draft names these rules in place of the general words, and states that the form of times is left to the validity checks, that each extension value is checked only by the reader that uses it, listed by place, and that the character content of names is not checked.
+- The new `certificate-der-cases.json` corpus has 63 vectors whose certificates were made with public test keys and prove nothing about a real issuer; the existing corpora do not change.
+
 ## Draft 01 snapshot: critical extensions
 
 - The certified key refuses a critical extension that it does not process with `unsupported-critical-extension`; keyUsage, extendedKeyUsage, basicConstraints, the key identifiers and subjectAltName are recognized, and non-critical unknown extensions stay ignored.

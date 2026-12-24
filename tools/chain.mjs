@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {Malformed, tlv} from './certkey.mjs';
+import {walkCertificate} from './der.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
 import {certificateValidity, checkValidity} from './validity.mjs';
@@ -56,6 +57,7 @@ function signatureBits(der, node) {
 }
 
 function parse(der) {
+  walkCertificate(der);
   const top = tlv(der, 0, der.length);
   need(top.tag === 0x30 && top.next === der.length, 'certificate');
   const [tbs, sigAlg, sigValue, ...rest] = kids(der, top);

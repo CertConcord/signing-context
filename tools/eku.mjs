@@ -77,3 +77,34 @@ export function replayCriticalExtensionCases(doc, privateKeyDoc) {
   assert(doc.cases.some(c => c.actor === 'chain-array' && c.expect === 'chain-malformed'), 'chain-array');
   return doc.cases.length;
 }
+
+const walkRules = ['length', 'integer', 'primitive', 'set-order'];
+
+// Certificate DER walk vectors. Each rule is refused in the end entity and in the issuer, in single and in chain mode.
+export function replayDerWalkCases(doc, privateKeyDoc) {
+  const ids = new Set();
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id), c.id);
+    ids.add(c.id);
+    const list = c.certificates.map(r => doc.certificates[r.variant].der);
+    const got = c.serialNumber === undefined ? runActor(c.actor, list, {}, privateKeyDoc, c.id)
+      : selectCertificate({certificates: 'single', certInfo: true},
+        {key: {status: 'enabled', algo: [ML_DSA_44]}, cert: {certificates: list, serialNumber: c.serialNumber}});
+    assert.equal(got.result, c.expect, c.id);
+  }
+  for (const r of walkRules) {
+    // The certified key of the first element is read before the chain, so its fault is malformed-der there too.
+    for (const [actor, p, expect] of [['client', 'ee-', 'malformed-der'], ['client', 'ca1-', 'malformed-der'],
+      ['chain-array', 'ee-', 'malformed-der'], ['chain-array', 'ca1-', 'chain-malformed']]) {
+      assert(doc.cases.some(c => c.rule === r && c.actor === actor && c.expect === expect && c.id.startsWith(p)), r + actor + p);
+    }
+  }
+  assert(doc.cases.some(c => c.rule === 'time-form' && c.actor === 'chain-array' && c.expect === 'chain-consistent'), 'time-form');
+  assert(doc.cases.some(c => c.rule === 'extension-value' && c.actor === 'client' && c.expect === 'malformed-der'), 'extension-value');
+  assert(doc.cases.some(c => c.rule === 'depth' && c.actor === 'client' && c.expect === 'malformed-der'), 'depth');
+  for (const e of ['selected', 'serial-number-mismatch']) assert(doc.cases.some(c => c.rule === 'serial-value' && c.expect === e), e);
+  assert(doc.cases.some(c => c.rule === 'depth' && c.actor === 'chain-array' && c.expect === 'chain-malformed'), 'depth');
+  assert(doc.cases.some(c => c.rule === 'extension-value' && c.actor === 'chain-array' && c.expect === 'chain-consistent'), 'extension-value');
+  assert(doc.cases.some(c => c.rule === 'time-form' && c.actor === 'validity' && c.expect === 'validity-malformed'), 'time-form');
+  return doc.cases.length;
+}

@@ -12,7 +12,8 @@ import {certifiedKey, parseCertificate} from './certkey.mjs';
 //                        purposes); its result passes through unchanged.
 //   6. key/algo          REQUIRED: lists the SPKI algorithm of the first element.
 //   7. cert/status       OPTIONAL: absent leaves the status unknown; "valid" passes; the other values are refused.
-//   8. cert/serialNumber compared as an unsigned hex integer; REQUIRED with certInfo true.
+//   8. cert/serialNumber, an unsigned hex integer, compared by value with the serial number read as a DER INTEGER;
+//      a negative serial number matches no string. REQUIRED with certInfo true.
 // key/len is not compared: CSC defines it as a length in bits and does not say what that is for ML-DSA.
 // The response does not prove which key signs. The returned signature is still checked under the certified key.
 const keyStatuses = new Set(['enabled', 'disabled']);
@@ -20,7 +21,12 @@ const certStatuses = new Set(['valid', 'expired', 'revoked', 'suspended']);
 const certificateModes = new Set(['none', 'single', 'chain']);
 const canonicalBase64 = s => typeof s === 'string' && s.length > 0 && Buffer.from(s, 'base64').toString('base64') === s;
 const hexInteger = s => typeof s === 'string' && /^[0-9A-Fa-f]+$/.test(s) ? BigInt('0x' + s) : null;
-const unsigned = bytes => bytes.length === 0 ? 0n : BigInt('0x' + bytes.toString('hex'));
+// The value of the contents of a DER INTEGER, two's complement (X.690 section 8.3.3).
+const integerValue = bytes => {
+  if (bytes.length === 0) return 0n;
+  const v = BigInt('0x' + bytes.toString('hex'));
+  return bytes[0] & 0x80 ? v - (1n << BigInt(8 * bytes.length)) : v;
+};
 
 export function selectCertificate(request, response, settings = {}) {
   const key = response?.key ?? {};              // a response that is JSON null has no key/status
@@ -47,7 +53,7 @@ export function selectCertificate(request, response, settings = {}) {
   } else {
     const serial = hexInteger(cert.serialNumber);
     if (serial === null) return {result: 'serial-number-malformed'};
-    if (serial !== unsigned(parseCertificate(der).serialNumber)) return {result: 'serial-number-mismatch'};
+    if (serial !== integerValue(parseCertificate(der).serialNumber)) return {result: 'serial-number-mismatch'};
   }
   return {result: 'selected', algo: certified.algo, publicKey: certified.publicKey, purpose: certified.purpose,
     certificateStatus: cert.status ?? 'unknown'};
