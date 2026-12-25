@@ -90,6 +90,22 @@ export function name(buf, node) {
   return rdns.length;
 }
 
+// The attributes [0] of a OneAsymmetricKey (RFC 5958 section 2): an implicitly tagged SET OF Attribute, where
+// Attribute ::= SEQUENCE { attrType OBJECT IDENTIFIER, attrValues SET OF ANY } is the type that its module imports from
+// RFC 5911. Neither SET OF has a lower bound, so both may be empty. Read as DER: every element passes element() above
+// and the members of both SET OFs are in order (X.690 section 11.6). Not checked here: a type that occurs twice, which
+// RFC 5958 does not forbid, whether the type is known, and whether the values are right for it, including their number
+// and the order of a SET inside a value.
+export function attributes(buf, node) {
+  element(buf, node);
+  for (const a of members(buf, node)) {
+    const m = a.tag === 0x30 ? members(buf, a) : [];
+    need(m.length === 2 && m[0].tag === 0x06 && m[1].tag === 0x31, 'Attribute');
+    setOfOrder(buf, m[1]);
+  }
+  setOfOrder(buf, node);
+}
+
 // Walks every element of a certificate. Extension values and BIT STRING contents are opaque octets here. Checked:
 // each length is minimal and each element fits its parent (tlv); an INTEGER has at least one octet and is minimal
 // (section 8.3.2); an OBJECT IDENTIFIER is DER (section 8.19), so an extension is not hidden under another encoding of

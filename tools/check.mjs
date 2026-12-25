@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import {replayChallengeCases, replayChallengeRecheckCases} from './challenge.mjs';
+import {replayCheckOrderCases} from './checkorder.mjs';
+import {replayAuthorizationCases, replayAuthorizationRequestCases} from './authorization.mjs';
+import {replayDetailsHashCases, replayOAuthAuthorizationRequestCases} from './oauthrequest.mjs';
+import {replayOAuthAnswerCases, replayOAuthAnswerNameCases} from './oauthanswer.mjs';
+import {replayAnswerIssuerCases, replayTokenRequestCases} from './tokenrequest.mjs';
+import {replayPushedRequestCases} from './pushed.mjs';
+import {replayServerSupportCases} from './serversupport.mjs';
+import {replayRenewalCases} from './renewal.mjs';
+import {replayRenewalRecordCases, replayRequestObjectCases, replayAuthorizationFormCases, replayEarlierRequestCases, replaySigningAuthorizationCases, replaySigningBearerCases, replaySubmissionCases} from './submission.mjs';
 import {spawnSync} from 'node:child_process';
 import {readFileSync,readdirSync} from 'node:fs';
 import {resolve,dirname,join} from 'node:path';
@@ -10,12 +20,17 @@ import {replayRemoteCases} from './remote.mjs';
 import {replayMuCases} from './mu.mjs';
 import {replayPqClaimCases} from './pqclaim.mjs';
 import {replayCertKeyCases} from './certkey.mjs';
-import {replayCredentialInfoCases} from './credinfo.mjs';
-import {replayPrivateKeyCases} from './privkey.mjs';
+import {replayCredentialAuthorizationCases, replayCredentialInfoCases} from './credinfo.mjs';
+import {replayDiscoveryReplyCases} from './discovery.mjs';
+import {replayExpandedKeyCases, replayPrivateKeyAttributeCases, replayPrivateKeyCases} from './privkey.mjs';
 import {replayChainCases} from './chain.mjs';
-import {replayCriticalExtensionCases, replayDerWalkCases, replayEkuCases, replayGeneralNamesCases, replayNameFormCases, replayPrimitiveDerCases, replayTbsStructureCases,
+import {replayCertificateRoleCases, replayCriticalExtensionCases, replayDerWalkCases, replayEkuCases, replayExtensionsFieldCases, replayRepeatedExtensionCases, replayElementFormCases, replayHighTagCases, replayGeneralNamesCases, replayNameFormCases, replayObjectIdentifierCases, replayPrimitiveDerCases, replayTbsStructureCases,
   replayIssuerConstraintCases} from './eku.mjs';
-import {replaySignResultCases} from './signresult.mjs';
+import {replayServiceInfoCases} from './serviceinfo.mjs';
+import {replayCredentialListCases} from './credlist.mjs';
+import {replayParserFormCases} from './parserform.mjs';
+import {replayOutcomeCases,replayRefreshRevocationCases,replayRevocationCases} from './outcome.mjs';
+import {replayPollCases, replaySignMemberCases, replaySignReplyCases, replaySignRequestCases, replaySignResponseCases, replaySignResultCases} from './signresult.mjs';
 import {replayValidityCases} from './validity.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const json=p=>JSON.parse(readFileSync(join(root,p),'utf8'));
@@ -33,6 +48,7 @@ const muCount=replayMuCases(json('mu-cases.json'));
 const pqClaimCount=replayPqClaimCases(json('pq-claim-cases.json'));
 const certKeyCount=replayCertKeyCases(json('cert-key-cases.json'));
 const credentialInfoCount=replayCredentialInfoCases(json('credential-info-cases.json'), json('cert-key-cases.json'));
+const expandedKeyCount=replayExpandedKeyCases(json('expanded-key-cases.json'), json('private-key-cases.json'), json('cert-key-cases.json'));
 const privateKeyCount=replayPrivateKeyCases(json('private-key-cases.json'), json('cert-key-cases.json'));
 const validityCount=replayValidityCases(json('validity-cases.json'), json('cert-key-cases.json'));
 const signResultCount=replaySignResultCases(json('signhash-result-cases.json'), json('cert-key-cases.json'), json('mu-cases.json'));
@@ -47,6 +63,47 @@ const nameFormCount=replayNameFormCases(json('name-form-cases.json'), json('priv
 const tbsCount=replayTbsStructureCases(json('tbs-structure-cases.json'), json('private-key-cases.json'));
 const primitiveCount=replayPrimitiveDerCases(json('primitive-der-cases.json'), json('private-key-cases.json'));
 const issuerConstraintCount=replayIssuerConstraintCases(json('issuer-constraint-cases.json'), json('private-key-cases.json'));
+const credentialListCount=replayCredentialListCases(...['credential-list', 'credential-info', 'credential-authorization', 'submission', 'signhash-result', 'service-info', 'cert-key', 'eku'].map(f=>json(f+'-cases.json')));
+const parserFormCount=replayParserFormCases(json('parser-form-cases.json'), json('cert-key-cases.json'), json('eku-cases.json'), json('private-key-cases.json'), json('pq-claim-cases.json'));
+const revocationCount=replayRevocationCases(json('revocation-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const refreshRevocationCount=replayRefreshRevocationCases(...['refresh-revocation', 'revocation', 'signhash-result', 'service-info', 'cert-key'].map(f=>json(f+'-cases.json')));
+const outcomeCount=replayOutcomeCases(json('outcome-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'), json('eku-cases.json'));
+const earlierRequestCount=replayEarlierRequestCases(json('earlier-request-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const authorizationFormCount=replayAuthorizationFormCases(json('authorization-form-cases.json'));
+const signingBearerCount=replaySigningBearerCases(json('signing-bearer-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const serverSupportCount=replayServerSupportCases(json('server-support-cases.json'))+replayRenewalRecordCases(json('server-support-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const detailsHashCount=replayDetailsHashCases(json('details-hash-cases.json'), json('signhash-result-cases.json'));
+const answerIssuerCount=replayAnswerIssuerCases(json('answer-issuer-cases.json'))+replayRenewalRecordCases(json('answer-issuer-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const defaultLifetimeCount=replayRenewalRecordCases(json('default-lifetime-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const highTagCount=replayHighTagCases(json('high-tag-cases.json'), json('tbs-structure-cases.json'), json('private-key-cases.json'));
+const elementFormCount=replayElementFormCases(json('element-form-cases.json'), json('tbs-structure-cases.json'), json('private-key-cases.json'), json('cert-key-cases.json'));
+const keyAttributeCount=replayPrivateKeyAttributeCases(json('private-key-attribute-cases.json'), json('private-key-cases.json'), json('cert-key-cases.json'));
+const signResponseCount=replaySignResponseCases(json('signhash-response-cases.json'), json('signhash-result-cases.json'), json('cert-key-cases.json'));
+const credentialAuthorizationCount=replayCredentialAuthorizationCases(json('credential-authorization-cases.json'), json('credential-info-cases.json'), json('cert-key-cases.json'));
+const pollCount=replayPollCases(json('signpolling-response-cases.json'), json('signhash-result-cases.json'), json('cert-key-cases.json'));
+const signReplyCount=replaySignReplyCases(json('signhash-reply-cases.json'), json('signhash-result-cases.json'), json('cert-key-cases.json'));
+const serviceInfoCount=replayServiceInfoCases(json('service-info-cases.json'));
+const authorizationCount=replayAuthorizationCases(json('authorization-cases.json'));
+const signRequestCount=replaySignRequestCases(json('sign-request-cases.json'), json('signhash-result-cases.json'), json('cert-key-cases.json'));
+const objectIdentifierCount=replayObjectIdentifierCases(json('object-identifier-cases.json'), json('primitive-der-cases.json'), json('private-key-cases.json'));
+const discoveryReplyCount=replayDiscoveryReplyCases(json('discovery-reply-cases.json'), json('service-info-cases.json'), json('credential-info-cases.json'), json('signhash-result-cases.json'), json('eku-cases.json'), json('cert-key-cases.json'));
+const certificateRoleCount=replayCertificateRoleCases(json('certificate-role-cases.json'), json('private-key-cases.json'));
+const authorizationRequestCount=replayAuthorizationRequestCases(json('authorization-request-cases.json'), json('signhash-result-cases.json'));
+const oauthRequestCount=replayOAuthAuthorizationRequestCases(json('oauth-authorization-request-cases.json'), json('signhash-result-cases.json'));
+const oauthAnswerCount=replayOAuthAnswerCases(json('oauth-answer-cases.json'));
+const tokenRequestCount=replayTokenRequestCases(json('token-request-cases.json'));
+const submissionCount=replaySubmissionCases(json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'), json('eku-cases.json'));
+const signingAuthorizationCount=replaySigningAuthorizationCases(json('signing-authorization-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const oauthAnswerNameCount=replayOAuthAnswerNameCases(json('oauth-answer-name-cases.json'));
+const challengeRecheckCount=replayChallengeRecheckCases(json('challenge-recheck-cases.json'));
+const challengeCount=replayChallengeCases(json('challenge-cases.json'));
+const checkOrderCount=replayCheckOrderCases(json('check-order-cases.json'), json('cert-key-cases.json'), json('private-key-cases.json'), json('signhash-result-cases.json'), json('pq-claim-cases.json'), json('oauth-authorization-request-cases.json'), json('chain-validity-cases.json'));
+const signMemberCount=replaySignMemberCases(json('signhash-member-cases.json'), json('signhash-result-cases.json'), json('cert-key-cases.json'));
+const repeatedExtensionCount=replayRepeatedExtensionCases(json('repeated-extension-cases.json'), {'tbs-structure-cases.json': json('tbs-structure-cases.json'), 'chain-validity-cases.json': json('chain-validity-cases.json')}, json('private-key-cases.json'));
+const extensionsFieldCount=replayExtensionsFieldCases(json('extensions-field-cases.json'), json('tbs-structure-cases.json'), json('private-key-cases.json'));
+const pushedRequestCount=replayPushedRequestCases(json('pushed-request-cases.json'), json('signhash-result-cases.json'))+replayRenewalRecordCases(json('pushed-request-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const requestObjectCount=replayRequestObjectCases(json('request-object-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
+const renewalCount=replayRenewalCases(json('renewal-cases.json'))+replayRenewalRecordCases(json('renewal-cases.json'), json('submission-cases.json'), json('signhash-result-cases.json'), json('service-info-cases.json'), json('cert-key-cases.json'));
 for(const s of json('sources.json').sources){assert(s.url.startsWith('https://'));assert(/^[a-f0-9]{64}$/.test(s.sha256));}
 function walk(dir=''){for(const e of readdirSync(join(root,dir),{withFileTypes:true})){if(['.git','.runtime','node_modules'].includes(e.name))continue;const p=join(dir,e.name);if(e.isDirectory())walk(p);else{const t=readFileSync(join(root,p),'utf8');assert(!/\p{Script=Han}/u.test(t),p);assert(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(t),p);assert(!/github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}/.test(t),p);}}}
 // Every module of tools except this one has no side effects and can be imported first, alone.
@@ -54,4 +111,4 @@ for(const m of readdirSync(new URL('.', import.meta.url)).filter(f=>f.endsWith('
   const r=spawnSync(process.execPath,['--input-type=module','-e',`await import(${JSON.stringify(new URL(m, import.meta.url).href)})`],{encoding:'utf8'});
   assert.equal(r.status,0,m+' imported alone: '+r.stderr);
 }
-walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors, ${credentialInfoCount} credential-info vectors, ${privateKeyCount} private-key vectors, ${validityCount} validity vectors, ${signResultCount} signHash result vectors, ${chainCount} chain vectors, ${keyIdentifierCount} key-identifier vectors, ${chainValidityCount} chain validity vectors, ${ekuCount} extended key usage vectors, ${criticalCount} critical extension vectors, ${derCount} certificate DER vectors, ${namesCount} GeneralNames vectors, ${nameFormCount} Name form vectors, ${tbsCount} TBSCertificate structure vectors, ${primitiveCount} primitive content vectors and ${issuerConstraintCount} issuer constraint vectors verified`);
+walk();console.log(`Draft sources, publication content, ${caseCount} synthetic vectors, ${hostCount} host-mapping vectors, ${originCount} origin-boundary vectors, ${remoteCount} remote-key vectors, ${muCount} external mu vectors, ${pqClaimCount} post-quantum claim vectors, ${certKeyCount} certified-key vectors, ${credentialInfoCount} credential-info vectors, ${privateKeyCount} private-key vectors, ${validityCount} validity vectors, ${signResultCount} signHash result vectors, ${chainCount} chain vectors, ${keyIdentifierCount} key-identifier vectors, ${chainValidityCount} chain validity vectors, ${ekuCount} extended key usage vectors, ${criticalCount} critical extension vectors, ${derCount} certificate DER vectors, ${namesCount} GeneralNames vectors, ${nameFormCount} Name form vectors, ${tbsCount} TBSCertificate structure vectors, ${primitiveCount} primitive content vectors, ${issuerConstraintCount} issuer constraint vectors, ${keyAttributeCount} private-key attribute vectors, ${signResponseCount} signHash response vectors, ${credentialAuthorizationCount} credential authorization vectors, ${pollCount} signPolling response vectors, ${signReplyCount} signHash reply vectors, ${serviceInfoCount} service information vectors, ${authorizationCount} authorization response vectors, ${signRequestCount} signHash request vectors, ${objectIdentifierCount} object identifier vectors, ${discoveryReplyCount} discovery reply vectors, ${certificateRoleCount} certificate role vectors, ${authorizationRequestCount} authorization request vectors, ${oauthRequestCount} OAuth authorization request vectors, ${oauthAnswerCount} OAuth answer vectors, ${tokenRequestCount} token request vectors, ${submissionCount} submission vectors, ${signingAuthorizationCount} signing authorization vectors, ${oauthAnswerNameCount} OAuth answer name vectors, ${challengeCount} challenge vectors, ${checkOrderCount} check order vectors, ${renewalCount} renewal vectors, ${extensionsFieldCount} extensions field vectors, ${signMemberCount} signHash member vectors, ${repeatedExtensionCount} repeated extension vectors, ${challengeRecheckCount} challenge recheck vectors, ${elementFormCount} element form vectors, ${expandedKeyCount} expanded key vectors, ${requestObjectCount} request object vectors, ${pushedRequestCount} pushed request vectors, ${highTagCount} high tag vectors, ${defaultLifetimeCount} default lifetime vectors, ${answerIssuerCount} answer issuer vectors, ${detailsHashCount} details hash vectors, ${serverSupportCount} server support vectors, ${signingBearerCount} signing bearer vectors, ${earlierRequestCount} earlier request vectors, ${authorizationFormCount} authorization form vectors, ${outcomeCount} outcome vectors, ${revocationCount} revocation vectors, ${parserFormCount} parser form vectors, ${credentialListCount} credential list vectors and ${refreshRevocationCount} refresh token revocation vectors verified`);

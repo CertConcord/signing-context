@@ -12,12 +12,13 @@ import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME,
 // The results come in this order: malformed-der (the whole certificate, including each Extension, the keyUsage and
 // extendedKeyUsage values, and the value of a critical basicConstraints, authorityKeyIdentifier,
 // subjectKeyIdentifier or subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
-// SPKI results, the keyUsage results, unsupported-critical-extension, then eku-not-document-signing.
+// SPKI results, the keyUsage results, certificate-role-invalid, unsupported-critical-extension, then
+// eku-not-document-signing.
 // RFC 5280 section 4.2 refuses a critical extension that is not recognized or cannot be processed. Recognized here:
-// keyUsage and extendedKeyUsage (processed), basicConstraints (read; no rule for the signing certificate), the key
+// keyUsage and extendedKeyUsage (processed), basicConstraints (read for the role rule below), the key
 // identifiers (read), and subjectAltName (its GeneralNames are read but not compared: this component binds no
 // identity, and the application processes the names). Their structure is checked only when they are critical, so a
-// non-critical one keeps its result. certificatePolicies, nameConstraints, policyConstraints, inhibitAnyPolicy and
+// non-critical one keeps its result, except basicConstraints under the role rule below. certificatePolicies, nameConstraints, policyConstraints, inhibitAnyPolicy and
 // every other extension are not processed, so they are refused when critical; this is not a full path validator. With the extended key usage extension present the certificate is used only for a listed
 // purpose (RFC 5280 section 4.2.1.12), consistent with keyUsage too. purpose names the first of these that applies:
 // documentSigning (RFC 9336), permitted (a purpose in the caller list, as in RFC 9336 section 4), anyExtendedKeyUsage,
@@ -26,6 +27,14 @@ import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME,
 // caller list is a client or verifier setting (settings.permittedPurposes, dotted OIDs) and never comes from the
 // service. RFC 5280 has no rule on the extension in CA certificates; some verifiers apply one, so an accepted
 // certificate can still be refused by them.
+// certificate-role-invalid: the certificate contradicts itself about being a CA (RFC 5280 sections 4.2.1.3 and 4.2.1.9).
+//   keyCertSign needs cA. For this basicConstraints is read whether it is critical or not; when it is absent, has no cA,
+//   or is not critical and malformed, cA is not shown.
+//   pathLenConstraint needs cA, and keyCertSign when keyUsage is present. This is checked in a critical basicConstraints
+//   only, because a non-critical one is not read without keyCertSign. Section 4.2.1.9 has a stricter and a weaker sentence
+//   for an absent keyUsage; the weaker one is applied, as the chain check does for an issuer.
+// A CA certificate that is consistent stays certified. The length of a key identifier is not checked: it serves path
+// building and does not concern the role.
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, oid]));
 const forbiddenBits = [2, 3, 4, 7, 8];       // keyEncipherment, dataEncipherment, keyAgreement, encipherOnly, decipherOnly
 const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation, keyCertSign, cRLSign
@@ -64,11 +73,13 @@ export function parseCertificate(der) {
   const [sigOid, ...sigParams] = children(der, sigAlg);
   need(sigOid?.tag === 0x06 && sigParams.length <= 1, 'signature algorithm');
   const keyUsages = [], extendedKeyUsages = [], others = [];
+  let basicConstraints = null;
   for (const {id, critical, value} of certificateExtensions(der, t)) {
     if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
     else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
     else {
       if (critical && id in readers) readers[id](der, value);
+      if (id === BASIC_CONSTRAINTS) basicConstraints = {critical, ...shownRole(der, value)};
       others.push({id, critical});
     }
   }
@@ -82,11 +93,21 @@ export function parseCertificate(der) {
     signatureBits: bitString(der, sigValue),
     keyUsages,
     extendedKeyUsages,
+    basicConstraints,
     others
   };
 }
 const readers = {[BASIC_CONSTRAINTS]: basicConstraintsValue, [AKI]: authorityKeyIdValue, [SKI]: subjectKeyIdValue,
   [SUBJECT_ALT_NAME]: generalNamesValue};
+// A critical value was read before; a malformed one that is not critical shows no cA and no pathLenConstraint.
+function shownRole(der, value) {
+  try {
+    return basicConstraintsValue(der, value);
+  } catch (e) {
+    if (e instanceof Malformed) return {cA: false, pathLen: null};
+    throw e;
+  }
+}
 // ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId, each a DER OBJECT IDENTIFIER: at least one content
 // byte, no subidentifier that starts with 0x80, and a last byte that ends a subidentifier (X.690 section 8.19).
 function purposes(der, value) {
@@ -141,6 +162,9 @@ export function certifiedKey(der, settings = {}) {
     if (!allowedBits.some(n => bitSet(bits, n))) return {result: 'key-usage-missing'};
     if (!documentSigningBits.some(n => bitSet(bits, n))) return {result: 'not-document-signing'};
   }
+  const role = cert.basicConstraints, signsCertificates = cert.keyUsages.length === 1 && bitSet(cert.keyUsages[0], 5);
+  if (signsCertificates && !role?.cA) return {result: 'certificate-role-invalid'};
+  if (role?.critical && role.pathLen !== null && !(role.cA && (cert.keyUsages.length === 0 || signsCertificates))) return {result: 'certificate-role-invalid'};
   if (cert.others.some(x => x.critical && !(x.id in readers))) return {result: 'unsupported-critical-extension'};
   let purpose = 'unrestricted';
   if (cert.extendedKeyUsages.length === 1) {

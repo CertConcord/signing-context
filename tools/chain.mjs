@@ -14,7 +14,7 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 // is no statement about the signature; the client does not embed or pass on that chain as checked, and obtains the chain
 // in another way or leaves path building to the verifier. The checks run in this order:
 //   1. selection   selectCertificate; its result passes through.
-//   2. length      at most 8 elements (a profile bound), before any parsing.
+//   2. length      at most 8 elements (a profile bound), before any other element than the end entity is parsed.
 //   3. repeats     no two elements with the same encoding.
 //   4. parsing     every element passes the certificate walk of der.mjs and certificateExtensions of extensions.mjs,
 //                  repeats no extension, and has a signatureValue without unused bits; the later steps read the extension values that they use.
@@ -31,7 +31,8 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //         apply them whenever they are present and this check does not; each gives chain-unsupported and its value is
 //         not read. certificatePolicies and policyMappings that are not critical are skipped: no policy is processed;
 //         then basicConstraints with cA true, and keyCertSign when keyUsage is present (RFC 5280 sections 4.2.1.9 and
-//         4.2.1.3); the issuer key is read with the SPKI rules only;
+//         4.2.1.3); both values are read first, and a malformed one gives chain-malformed at this step; the issuer key
+//         is read with the SPKI rules only;
 //      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m));
 //      g. key identifiers: the AKI of element i and the SKI of the issuer are parsed here, and a malformed value gives
 //         chain-malformed at this step. When both an AKI keyIdentifier and the SKI are present they must be byte-equal,

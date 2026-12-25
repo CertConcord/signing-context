@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {certifiedKey, verifierOutcome} from './certkey.mjs';
 import {selectCertificate} from './credinfo.mjs';
+import {members, tlv} from './der.mjs';
 import {checkValidity} from './validity.mjs';
 import {checkChain, checkChainValidity} from './chain.mjs';
 import {acceptResult} from './signresult.mjs';
@@ -203,6 +205,120 @@ export function replayPrimitiveDerCases(doc, privateKeyDoc) {
     assert(doc.cases.some(c => c.rule === 'signature-unused-bit' && c.actor === actor && c.expect === expect), 'signature-unused-bit' + actor);
   }
   assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 4, 'not-checked');
+  return doc.cases.length;
+}
+
+// Replays object-identifier-cases.json: extension identifiers that are not DER, each beside the correct identifier.
+export function replayObjectIdentifierCases(doc, primitiveDoc, privateKeyDoc) {
+  const ids = new Set(), der = v => (doc.certificates[v] ?? primitiveDoc.certificates[v]).der;
+  for (const v of Object.values(doc.certificates)) assert.equal(v.der.length, der(v.from).length, v.how);
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id), c.id);
+    ids.add(c.id);
+    assert.equal(runActor(c.actor, c.certificates.map(r => der(r.variant)), {}, privateKeyDoc, c.id).result, c.expect, c.id);
+  }
+  for (const r of ['first-subidentifier', 'empty', 'unterminated']) {
+    for (const [actor, expect] of [['client', 'malformed-der'], ['credential', 'malformed-der'], ['chain-array', 'chain-malformed']]) {
+      assert(doc.cases.some(c => c.rule === r && c.actor === actor && c.expect === expect), r + actor + expect);
+      assert(doc.cases.some(c => c.rule === r && c.actor === actor && c.expect !== expect), r + actor + 'correct');
+    }
+  }
+  return doc.cases.length;
+}
+
+const encode = (tag, ...parts) => {
+  const c = Buffer.concat(parts), n = c.length;
+  return Buffer.concat([Buffer.from([tag, ...(n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : n < 0x10000 ? [0x82, n >> 8, n & 0xff] : [0x83, n >> 16, n >> 8 & 0xff, n & 0xff])]), c]);
+};
+const attribute = Buffer.from('06032a0304', 'hex'); // 1.2.3.4
+
+// The certificate of an element-form case that is not stored whole.
+function filled(c, tbsDoc) {
+  const der = Buffer.from(tbsDoc.certificates[c.from].der, 'base64'), raw = n => der.subarray(n.off, n.end), [tbs, alg] = members(der, tlv(der, 0, der.length));
+  const fields = members(der, tbs), list = members(der, fields.at(-1))[0], extension = encode(0x30, attribute, encode(4, Buffer.alloc(c.zeros)));
+  const changed = encode(0x30, ...fields.slice(0, -1).map(raw), encode(0xa3, encode(0x30, der.subarray(list.start, list.end), extension)));
+  const out = encode(0x30, changed, raw(alg), encode(3, Buffer.alloc(1), Buffer.from(c.signature, 'base64')));
+  assert.equal(createHash('sha256').update(out).digest('hex'), c.sha256, c.how);
+  return out;
+}
+
+// Replays element-form-cases.json.
+export function replayElementFormCases(doc, tbsDoc, privateKeyDoc, certKeyDoc) {
+  const ids = new Set(), ee = tbsDoc.certificates.ee.der;
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id), c.id);
+    ids.add(c.id);
+    let got;
+    if (c.actor === 'private-key') {
+      const der = Buffer.from(privateKeyDoc.keys['rfc9881-c1-ml-dsa-44-seed'].der, 'base64'), top = tlv(der, 0, der.length);
+      const key = zeros => encode(0x30, der.subarray(top.start, top.end), encode(0xa0, encode(0x30, attribute, encode(0x31, encode(4, Buffer.alloc(zeros))))));
+      let made = key(c.content - 100);
+      const size = b => b.length - (b[1] === 0x82 ? 4 : 5);
+      made = key(c.content - 100 + c.content - size(made));
+      assert.equal(size(made), c.content, c.id);
+      got = bindPrivateKey(made, Buffer.from(certKeyDoc.certificates['rfc9881-c3-ml-dsa-44'].der, 'base64'));
+    } else if (c.actor === 'credential') {
+      got = selectCertificate({certificates: 'single'}, {key: {status: 'enabled', algo: [ML_DSA_44]}, cert: {certificates: [ee], serialNumber: c.serialNumber}});
+    } else {
+      const x = doc.certificates[c.certificate], der = x.der ?? filled(x, tbsDoc).toString('base64');
+      got = runActor(c.actor, c.actor === 'chain-array' ? [ee, der] : [der], {}, privateKeyDoc, c.id);
+    }
+    assert.equal(got.result, c.expect, c.id);
+  }
+  for (const [rule, n] of [['tag', 6], ['length', 4], ['constructed', 14], ['private-key', 2], ['serial-number', 7]]) assert.equal(doc.cases.filter(c => c.rule === rule).length, n, rule);
+  return doc.cases.length;
+}
+
+// Replays high-tag-cases.json.
+export function replayHighTagCases(doc, tbsDoc, privateKeyDoc) {
+  for (const c of doc.cases) {
+    const {der} = doc.certificates[c.certificate];
+    assert.equal(runActor(c.actor, c.actor === 'chain-array' ? [tbsDoc.certificates.ee.der, der] : [der], {}, privateKeyDoc, c.id).result, c.expect, c.id);
+  }
+  assert.deepEqual(doc.cases.map(c => c.actor), ['client', 'chain-array'], 'actors');
+  return doc.cases.length;
+}
+
+// Replays repeated-extension-cases.json. others holds the corpora that its cases name, by file.
+export function replayRepeatedExtensionCases(doc, others, privateKeyDoc) {
+  const ids = new Set();
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id) && c.actor === 'chain-array', c.id);
+    ids.add(c.id);
+    const list = c.certificates.map(r => (r.corpus ? others[r.corpus] : doc).certificates[r.variant].der);
+    assert.equal(runActor(c.actor, list, {}, privateKeyDoc, c.id).result, c.expect, c.id);
+  }
+  for (const [rule, n] of [['issuer', 4], ['once', 2], ['order', 3], ['end-entity', 3]]) assert.equal(doc.cases.filter(c => c.rule === rule).length, n, rule);
+  return doc.cases.length;
+}
+
+// Replays extensions-field-cases.json: the extensions field in primitive form, beside the same input with the correct tag.
+export function replayExtensionsFieldCases(doc, tbsDoc, privateKeyDoc) {
+  const correct = {client: 'certified', credential: 'selected', 'chain-array': 'chain-consistent'};
+  for (const c of doc.cases) {
+    const run = der => runActor(c.actor, c.certificates.map(r => der(r.variant)), {}, privateKeyDoc, c.id).result;
+    assert.equal(run(v => (doc.certificates[v] ?? tbsDoc.certificates[v]).der), c.expect, c.id);
+    assert.equal(run(v => tbsDoc.certificates[doc.certificates[v]?.from ?? v].der), correct[c.actor], c.id + ' with the correct tag');
+  }
+  assert.deepEqual(doc.cases.map(c => c.actor), Object.keys(correct), 'actors');
+  return doc.cases.length;
+}
+
+// Replays certificate-role-cases.json: the role that the selected certificate states, in every check that reads the certified
+// key, and malformed extension values in a chain pair.
+export function replayCertificateRoleCases(doc, privateKeyDoc) {
+  const ids = new Set();
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id), c.id);
+    ids.add(c.id);
+    assert.equal(runActor(c.actor, c.certificates.map(r => doc.certificates[r.variant].der), {}, privateKeyDoc, c.id).result, c.expect, c.id);
+  }
+  for (const [rule, n] of [['cert-sign', 5], ['correct', 5], ['path-length', 3], ['accepted', 7], ['order', 4], ['actors', 14], ['chain-value', 7], ['chain-order', 9]]) {
+    assert.equal(doc.cases.filter(c => c.rule === rule).length, n, rule);
+  }
+  for (const actor of ['credential', 'validity', 'chain', 'chain-array', 'signhash', 'private-key', 'verifier']) {
+    assert(ids.has(actor + '-cert-sign-without-ca') && ids.has(actor + '-cert-sign-with-ca'), actor);
+  }
   return doc.cases.length;
 }
 

@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import {createPrivateKey, createPublicKey} from 'node:crypto';
 import {parameterSets} from './mu.mjs';
 import {Malformed, tlv, certifiedKey} from './certkey.mjs';
+import {attributes} from './der.mjs';
 
 // The service binds an imported ML-DSA private key to a credential only when it is the certified key of the
 // credential's certificate. The checks run in this order:
 //   1. structure  RFC 5958 OneAsymmetricKey: v1 without publicKey, v2 with publicKey [1]; one ML-DSA OID of
 //                 RFC 9881 section 2 with absent parameters; the RFC 9881 section 6 privateKey CHOICE and sizes.
+//                 The key is read as DER, a rule of this profile: RFC 5958 section 2 asks receivers for BER too.
+//                 The form of attributes [0] is checked and what they say is not read.
 //   2. import     node:crypto imports the whole privateKey. For a both key that import is the RFC 9881 section 8.2
 //                 seed consistency check; measured on Node 24.15.0 (OpenSSL 3.5.5) and 24.22.3 (OpenSSL 3.5.9).
+//                 For an expandedKey alone the import computes t from rho, s1 and s2 and refuses a t0 or tr that differs.
 //                 A changed K in an expandedKey is not found: K does not enter the public key.
 //   3. publicKey  a present publicKey equals the key derived on import.
 //   4. identity   the parameter set and derived public key equal the certified key read by certifiedKey, whose
@@ -36,7 +40,7 @@ function parse(der) {
   const v = der[version.start];
   need(v === 0 || v === 1, 'version');
   let i = 0;
-  if (rest[i]?.tag === 0xa0) i++;                      // attributes
+  if (rest[i]?.tag === 0xa0) attributes(der, rest[i++]);
   const publicKey = rest[i]?.tag === 0x81 ? rest[i++] : null;
   need(i === rest.length, 'fields');
   need((v === 1) === (publicKey !== null), 'version and publicKey');
@@ -132,5 +136,45 @@ export function replayPrivateKeyCases(doc, certKeyDoc) {
   }
   for (const r of results) assert(doc.cases.some(c => c.expect === r), r);
   assert(doc.cases.some(c => !results.includes(c.expect)), 'pass-through');
+  return doc.cases.length;
+}
+
+// Replays expanded-key-cases.json: one changed bit of an expandedKey that binds without the change.
+export function replayExpandedKeyCases(doc, keyDoc, certKeyDoc) {
+  const parts = {rho: 0, s1: 128, s2: 512}, size = expandedSize['ML-DSA-44'];
+  for (const c of doc.cases) {
+    const der = Buffer.from(c.key, 'base64'), base = Buffer.from(keyDoc.keys[c.base].der, 'base64'), certificate = Buffer.from(certKeyDoc.certificates[c.certificate].der, 'base64');
+    assert.equal(bindPrivateKey(base, certificate).result, 'bound', c.id + ' without the change');
+    base[base.length - size + parts[c.changed.split('.').at(-1)] + (c.bit >> 3)] ^= 1 << (c.bit & 7);
+    assert(der.equals(base), c.id);
+    assert.equal(bindPrivateKey(der, certificate).result, c.expect, c.id);
+  }
+  assert.deepEqual(doc.cases.map(c => c.changed.split('.').at(-1)), Object.keys(parts), 'parts');
+  return doc.cases.length;
+}
+
+// Replays private-key-attribute-cases.json. A case names the published key it was made from. The key of the case keeps
+// the algorithm and the privateKey of that key, and `without` is the result of the published key with the same
+// certificate, so a refusal comes from what follows the privateKey.
+export function replayPrivateKeyAttributeCases(doc, keyDoc, certKeyDoc) {
+  const afterVersion = der => {
+    const top = tlv(der, 0, der.length);
+    return der.subarray(tlv(der, top.start, top.end).next, top.end);
+  };
+  const ids = new Set();
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id) && c.actor === 'service', c.id);
+    ids.add(c.id);
+    const der = Buffer.from(c.key, 'base64'), base = Buffer.from(keyDoc.keys[c.base].der, 'base64');
+    assert.equal(der.toString('base64'), c.key, c.id);
+    const kept = afterVersion(base), now = afterVersion(der);
+    assert(now.length > kept.length && now.subarray(0, kept.length).equals(kept), c.id);
+    const certificate = Buffer.from(certKeyDoc.certificates[c.certificate].der, 'base64');
+    assert.equal(bindPrivateKey(base, certificate).result, c.without, c.id);
+    const got = bindPrivateKey(der, certificate);
+    assert.equal(got.result, c.expect, c.id);
+    if (c.expect === 'bound') assert(got.publicKey.equals(certifiedKey(certificate).publicKey), c.id);
+  }
+  for (const r of ['bound', 'malformed-key']) assert(doc.cases.some(c => c.expect === r && c.without === 'bound'), r);
   return doc.cases.length;
 }

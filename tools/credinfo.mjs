@@ -14,8 +14,14 @@ import {certifiedKey, parseCertificate} from './certkey.mjs';
 //   7. cert/status       OPTIONAL: absent leaves the status unknown; "valid" passes; the other values are refused.
 //   8. cert/serialNumber, an unsigned hex integer, compared by value with the serial number read as a DER INTEGER;
 //      a negative serial number matches no string. REQUIRED with certInfo true.
+//   9. SCAL         OPTIONAL: absent, or exactly the string "1" or "2" of the parameter table; a number is refused.
+//  10. multisign    absent, or an integer of 1 or more. CSC makes it REQUIRED; its absence is reported, not refused.
+// The result says linked for SCAL "2" and not-linked for "1" and for an absent SCAL, which CSC defaults to "1". Linked is
+// what the service says about its own activation data. The client cannot verify it, so it is no check of the service, and
+// it shows neither full SCAL2 (CSC Note 39) nor sole control. The value of multisign is an upper limit and is not used.
 // key/len is not compared: CSC defines it as a length in bits and does not say what that is for ML-DSA.
 // The response does not prove which key signs. The returned signature is still checked under the certified key.
+// This function takes the body alone. readCredentialInfo in discovery.mjs checks the request and the HTTP status first.
 const keyStatuses = new Set(['enabled', 'disabled']);
 const certStatuses = new Set(['valid', 'expired', 'revoked', 'suspended']);
 const certificateModes = new Set(['none', 'single', 'chain']);
@@ -55,8 +61,13 @@ export function selectCertificate(request, response, settings = {}) {
     if (serial === null) return {result: 'serial-number-malformed'};
     if (serial !== integerValue(parseCertificate(der).serialNumber)) return {result: 'serial-number-mismatch'};
   }
+  const scal = Object.hasOwn(response, 'SCAL') ? response.SCAL : '1';
+  if (scal !== '1' && scal !== '2') return {result: 'scal-invalid'};
+  const multisign = Object.hasOwn(response, 'multisign');
+  if (multisign && !(Number.isInteger(response.multisign) && response.multisign >= 1)) return {result: 'multisign-invalid'};
   return {result: 'selected', algo: certified.algo, publicKey: certified.publicKey, purpose: certified.purpose,
-    certificateStatus: cert.status ?? 'unknown'};
+    certificateStatus: cert.status ?? 'unknown', hashLink: scal === '2' ? 'linked' : 'not-linked',
+    multisign: multisign ? 'present' : 'absent'};
 }
 
 const newResults = ['selected', 'key-status-invalid', 'key-disabled', 'no-certificate', 'certificates-not-requested',
@@ -65,7 +76,7 @@ const newResults = ['selected', 'key-status-invalid', 'key-disabled', 'no-certif
 
 // Elements are named by id from cert-key-cases.json: a base certificate or a client case. No certificate bytes are
 // copied. The form "line-breaks" splits the base64 every 64 characters, which is not canonical.
-function element(ref, certKeyDoc) {
+export function element(ref, certKeyDoc) {
   let b64;
   if (ref.certificate) b64 = certKeyDoc.certificates[ref.certificate]?.der;
   else b64 = certKeyDoc.cases.find(c => c.id === ref.case && c.actor === 'client')?.certificate;
@@ -100,5 +111,35 @@ export function replayCredentialInfoCases(doc, certKeyDoc) {
   }
   for (const r of newResults) assert(doc.cases.some(c => c.expect === r), r);
   assert(doc.cases.some(c => passThrough.has(c.expect) && !newResults.includes(c.expect)), 'pass-through');
+  return doc.cases.length;
+}
+
+// Replays credential-authorization-cases.json. A case adds members to the response of a case of credential-info-cases.json,
+// which gives its own result without them.
+export function replayCredentialAuthorizationCases(doc, infoDoc, certKeyDoc) {
+  const ids = new Set();
+  const responseOf = base => {
+    const r = structuredClone(base.response);
+    if (r.cert?.certificates) r.cert.certificates = r.cert.certificates.map(x => element(x, certKeyDoc));
+    return r;
+  };
+  for (const c of doc.cases) {
+    assert(!ids.has(c.id) && c.actor === 'client', c.id);
+    ids.add(c.id);
+    const base = infoDoc.cases.find(x => x.id === c.base);
+    assert(base && !Object.hasOwn(base.response, 'SCAL') && !Object.hasOwn(base.response, 'multisign'), c.id);
+    assert.equal(selectCertificate(base.request, responseOf(base)).result, base.expect, c.id);
+    const got = selectCertificate(base.request, {...responseOf(base), ...c.members});
+    assert.equal(got.result, c.expect, c.id);
+    assert.equal(c.expect === 'selected', c.selected !== undefined, c.id);
+    if (c.selected) assert.deepEqual({hashLink: got.hashLink, multisign: got.multisign}, c.selected, c.id);
+  }
+  // Values that JSON cannot write.
+  const base = infoDoc.cases.find(x => x.id === 'single-one-element');
+  for (const [members, expect] of [[{SCAL: new String('2')}, 'scal-invalid'], [{SCAL: undefined}, 'scal-invalid'],
+    [{multisign: new Number(1)}, 'multisign-invalid'], [{multisign: Infinity}, 'multisign-invalid'], [{multisign: NaN}, 'multisign-invalid']]) {
+    assert.equal(selectCertificate(base.request, {...responseOf(base), ...members}).result, expect, 'not JSON: ' + Object.keys(members)[0]);
+  }
+  for (const r of ['scal-invalid', 'multisign-invalid']) assert(doc.cases.some(c => c.expect === r), r);
   return doc.cases.length;
 }

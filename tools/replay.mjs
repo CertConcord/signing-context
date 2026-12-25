@@ -51,9 +51,9 @@ function linkedDigests(authorization) {
 }
 
 const credentialGrants = ['credentials/authorize', 'oauth2/authorize:credential'];
-const approvalTypes = ['https://cloudsignatureconsortium.org/2025/credential', 'credential'];
+export const approvalTypes = ['https://cloudsignatureconsortium.org/2025/credential', 'credential'];
 
-function validClientId(value) {
+export function validClientId(value) {
   if (typeof value !== 'string' || !/^sc1:[A-Za-z0-9_-]{22}$/.test(value)) return false;
   const encoded = value.slice(4);
   const bytes = Buffer.from(encoded, 'base64url');
