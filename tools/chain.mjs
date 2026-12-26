@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {Malformed, tlv} from './certkey.mjs';
+import {Malformed, forbiddenBits, hashMlDsa, tlv, withoutParameters} from './certkey.mjs';
 import {walkCertificate} from './der.mjs';
 import {selectCertificate} from './credinfo.mjs';
-import {parameterSets, verifyPure} from './mu.mjs';
+import {parameterSets, publicKey, verifyPure} from './mu.mjs';
 import {certificateValidity, checkValidity} from './validity.mjs';
 import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString,
-  certificateExtensions, keyUsageValue, kids, subjectKeyIdValue} from './extensions.mjs';
+  certificateExtensions, keyUsageValue, kids, serialNumberFits, subjectKeyIdValue} from './extensions.mjs';
 
 // Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
 // using only the parts of RFC 5280 section 6.1 that need no trust anchor. The result gives no trust decision, does not
@@ -20,21 +20,31 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //                  repeats no extension, and has a signatureValue without unused bits; the later steps read the extension values that they use.
 //   5. each pair (element i, its issuer element i + 1), from the end entity up:
 //      a. the tbsCertificate signature field equals the outer signatureAlgorithm;
-//      b. an issuer key that is not ML-DSA gives chain-unsupported (RSA, ECDSA, SLH-DSA or composite CAs are legal
-//         but not verified here); the signature algorithm must be the ML-DSA identifier of the issuer key's parameter
-//         set with absent parameters (RFC 9881 section 2);
-//      c. the issuer name of element i is byte-equal to the subject of element i + 1 (a profile rule; the comparison
+//      b. an issuer key that is neither ML-DSA nor pure SLH-DSA gives chain-unsupported (RSA, ECDSA, HashSLH-DSA or
+//         composite CAs are legal but not verified here), and so does an SLH-DSA key that the runtime cannot import,
+//         after its form was read; the signature algorithm must be the identifier of the issuer key's parameter set
+//         with absent parameters (RFC 9881 section 2, RFC 9909 sections 3 and 4);
+//      c. the issuer and the subject of element i + 1 are not empty, or the result is chain-name-invalid (RFC 5280 sections
+//         4.1.2.4 and 4.1.2.6; a CA needs a subject, also with a subjectAltName). Selection checks the end entity;
+//         then the issuer name of element i is byte-equal to the subject of element i + 1 (a profile rule; the comparison
 //         rules of RFC 5280 section 7.1 are not applied);
-//      d. the signature of element i verifies as pure ML-DSA over its DER tbsCertificate under the issuer key;
+//      d. the signature of element i verifies as pure ML-DSA or pure SLH-DSA, with the empty context, over its DER
+//         tbsCertificate under the issuer key. The security categories of the two keys are not compared;
 //      e. the issuer has no critical extension other than basicConstraints and keyUsage, and no nameConstraints,
 //         policyConstraints or inhibitAnyPolicy, critical or not, because RFC 5280 section 6.1.4 (g), (i) and (j)
 //         apply them whenever they are present and this check does not; each gives chain-unsupported and its value is
 //         not read. certificatePolicies and policyMappings that are not critical are skipped: no policy is processed;
+//         so are subjectAltName and extendedKeyUsage, because section 6.1.4 (o) asks only for the extensions that are
+//         relevant to path processing and this check does not use them;
 //         then basicConstraints with cA true, and keyCertSign when keyUsage is present (RFC 5280 sections 4.2.1.9 and
-//         4.2.1.3); both values are read first, and a malformed one gives chain-malformed at this step; the issuer key
-//         is read with the SPKI rules only;
+//         4.2.1.3); both values are read first, and a malformed one gives chain-malformed at this step; then no bit of a
+//         present keyUsage that is forbidden for an ML-DSA key (RFC 9881 section 5) or an SLH-DSA key (RFC 9909
+//         section 6), or the result is chain-issuer-key-usage. Of the bits of which both ask for at least one,
+//         keyCertSign is there already;
 //      f. its pathLenConstraint is not exceeded by the non-self-issued intermediates below it (section 6.1.4 (l), (m));
-//      g. key identifiers: the AKI of element i and the SKI of the issuer are parsed here, and a malformed value gives
+//      g. an issuer that is not the last element has a serial number of at most 20 octets by its value, or the result is chain-malformed
+//         (RFC 5280 section 4.1.2.2; step 6 has the last element);
+//         then the key identifiers: the AKI of element i and the SKI of the issuer are parsed here, and a malformed value gives
 //         chain-malformed at this step. When both an AKI keyIdentifier and the SKI are present they must be byte-equal,
 //         and an AKI authorityCertSerialNumber must equal the issuer serial number; otherwise the result is
 //         chain-key-identifier-mismatch. Path validation (RFC 5280 section 6.1) does not compare key identifiers and
@@ -47,14 +57,23 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //   6. a self-issued last element whose tbsCertificate and outer algorithms agree must verify under its own key, or
 //      the result is chain-unsupported: self-issued is not self-signed, and with no issuer in the array a key
 //      rollover certificate (the new key signed by the old one) cannot be told from a broken root. A last element
-//      that is not self-issued is accepted. A self-signed last element with both an AKI keyIdentifier and an SKI must
+//      that is not self-issued has no issuer in the array, so its signature is not verified; it gives
+//      chain-algorithm-mismatch when its two algorithm fields differ, have parameters with an identifier of
+//      withoutParameters, or name HashML-DSA; then its serial number has the limit of step 5g and its AKI is read, and a malformed one gives chain-malformed. The serial number of a
+//      self-signed last element has no limit: it can be the trust anchor, which RFC 5280 section 6.1 does not count as part of the path, and the length changes nothing that the key may do. A self-signed last element with both an AKI keyIdentifier and an SKI must
 //      have them equal, or the result is chain-key-identifier-mismatch.
 const MAX = 8;
 // nameConstraints, policyConstraints and inhibitAnyPolicy.
 const PATH_CONSTRAINTS = new Set(['551d1e', '551d24', '551d36']);
-const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, {oid, ...set}]));
+// The pure SLH-DSA identifiers of RFC 9909 section 3, 2.16.840.1.101.3.4.3.20 to 31, with the public-key and signature sizes of
+// FIPS 205 Table 2.
+const slhDsaSizes = [['128s', 32, 7856], ['128f', 32, 17088], ['192s', 48, 16224], ['192f', 48, 35664], ['256s', 64, 29792], ['256f', 64, 49856]];
+const slhDsaSets = ['SHA2', 'SHAKE'].flatMap((hash, h) => slhDsaSizes.map(([name, publicKey, signature], i) =>
+  ({name: `SLH-DSA-${hash}-${name}`, oidDer: '6086480165030403' + (20 + 6 * h + i).toString(16), publicKey, signature, slhDsa: true})));
+const issuerSets = new Map([...parameterSets.values(), ...slhDsaSets].map(set => [set.oidDer, set]));
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const raw = (der, node) => der.subarray(node.off, node.end);
+const emptyName = name => name.length === 2;        // a SEQUENCE without content
 const body = (der, node) => der.subarray(node.start, node.end);
 
 // A signature BIT STRING has no unused bits.
@@ -117,29 +136,35 @@ function keyIdentifiersAgree(c, issuer) {
   return a.serial === null || a.serial.equals(issuer.serial);
 }
 
-// The ML-DSA key of a certificate under the SPKI rules only (RFC 9881 section 2), or null for another algorithm.
-function mlDsaKey(c) {
-  const set = mlDsaByOidDer.get(c.keyOid);
+// The ML-DSA or pure SLH-DSA key of a certificate under the SPKI rules only (RFC 9881 section 2, RFC 9909 sections 3 and 5), or null
+// for another algorithm and for an SLH-DSA key that the runtime cannot import. Any octets of the right length are an SLH-DSA key,
+// so an import that fails after the length was read says that the runtime has no SLH-DSA, and nothing about the key.
+function issuerKey(c, importKey) {
+  const set = issuerSets.get(c.keyOid);
   if (!set) return null;
-  need(!c.keyParams && c.keyBits[0] === 0 && c.keyBits.length - 1 === set.publicKey, 'ML-DSA public key');
-  return {set, key: c.keyBits.subarray(1)};
+  need(!c.keyParams && c.keyBits[0] === 0 && c.keyBits.length - 1 === set.publicKey, 'issuer public key');
+  const key = c.keyBits.subarray(1);
+  if (set.slhDsa) try {importKey(set, key);} catch {return null;}
+  return {set, key};
 }
 const selfIssued = c => c.issuer.equals(c.subject);
 
-// The signature of c under the key of issuer: a non-ML-DSA issuer key is unsupported.
-function signedBy(c, issuer) {
+// The signature algorithm of c under the key of issuer: another issuer key than ML-DSA or pure SLH-DSA is unsupported.
+function signedBy(c, issuer, importKey) {
   if (!c.tbsSigAlg.equals(c.sigAlg)) return 'chain-algorithm-mismatch';
-  const k = mlDsaKey(issuer);
+  const k = issuerKey(issuer, importKey);
   if (k === null) return 'chain-unsupported';
   if (c.sigOid !== k.set.oidDer || c.sigParams) return 'chain-algorithm-mismatch';
   return null;
 }
-const verifies = (c, issuer) => {
-  const k = mlDsaKey(issuer);
+const verifies = (c, issuer, importKey) => {
+  const k = issuerKey(issuer, importKey);
   return verifyPure(k.set, k.key, c.tbs, c.signature.subarray(1));
 };
 
+// settings.importKey stands in for the key import of the runtime, so that a runtime without SLH-DSA can be tested.
 export function checkChain(request, response, settings = {}) {
+  const {importKey = publicKey} = settings;
   assert.equal(request.certificates, 'chain', 'request');
   const selected = selectCertificate(request, response, settings);
   if (selected.result !== 'selected') return {result: selected.result};
@@ -156,26 +181,35 @@ export function checkChain(request, response, settings = {}) {
   try {
     for (let i = 0; i + 1 < certs.length; i++) {
       const c = certs[i], issuer = certs[i + 1];
-      const alg = signedBy(c, issuer);
+      const alg = signedBy(c, issuer, importKey);
       if (alg) return {result: alg};
+      if (emptyName(issuer.issuer) || emptyName(issuer.subject)) return {result: 'chain-name-invalid'};
       if (!c.issuer.equals(issuer.subject)) return {result: 'chain-name-mismatch'};
-      if (!verifies(c, issuer)) return {result: 'chain-signature-invalid'};
+      if (!verifies(c, issuer, importKey)) return {result: 'chain-signature-invalid'};
       for (const [id, x] of issuer.ext) {
         if (PATH_CONSTRAINTS.has(id) || x.critical && id !== BASIC_CONSTRAINTS && id !== KEY_USAGE) return {result: 'chain-unsupported'};
       }
       const bc = basicConstraints(issuer), ku = keyUsage(issuer);
       if (!bc.cA || (ku !== null && !bit(ku, 5))) return {result: 'chain-issuer-not-ca'};
+      if (ku !== null && forbiddenBits.some(n => bit(ku, n))) return {result: 'chain-issuer-key-usage'};
       // Non-self-issued intermediates between the end entity and this issuer (RFC 5280 section 6.1.4 (l), (m)).
       const below = certs.slice(1, i + 1).filter(x => !selfIssued(x)).length;
       if (bc.pathLen !== null && BigInt(below) > bc.pathLen) return {result: 'chain-path-length'};
+      if (i + 2 < certs.length) need(serialNumberFits(issuer.serial), 'serial number length');
       if (!keyIdentifiersAgree(c, issuer)) return {result: 'chain-key-identifier-mismatch'};
     }
     const last = certs.at(-1);
     if (selfIssued(last)) {
       if (!last.tbsSigAlg.equals(last.sigAlg)) return {result: 'chain-algorithm-mismatch'};
-      if (signedBy(last, last) !== null || !verifies(last, last)) return {result: 'chain-unsupported'};
+      if (signedBy(last, last, importKey) !== null || !verifies(last, last, importKey)) return {result: 'chain-unsupported'};
       const a = authorityKeyId(last), s = subjectKeyId(last);
       if (a.keyId !== null && s !== null && !a.keyId.equals(s)) return {result: 'chain-key-identifier-mismatch'};
+    } else {
+      if (!last.tbsSigAlg.equals(last.sigAlg)) return {result: 'chain-algorithm-mismatch'};
+      if (last.sigParams && withoutParameters.has(last.sigOid)) return {result: 'chain-algorithm-mismatch'};
+      if (hashMlDsa.has(last.sigOid)) return {result: 'chain-algorithm-mismatch'};
+      need(serialNumberFits(last.serial), 'serial number length');
+      authorityKeyId(last);        // read for its form only: its issuer is not in the array
     }
   } catch (e) {
     if (e instanceof Malformed) return {result: 'chain-malformed'};
@@ -226,7 +260,7 @@ const results = ['chain-consistent', 'chain-too-long', 'chain-repeated', 'chain-
 const validityResults = ['chain-valid-at-time', 'chain-validity-malformed', 'chain-validity-period-empty',
   'time-unavailable', 'chain-element-not-yet-valid', 'chain-element-expired'];
 const keyIdentifierResults = ['chain-consistent', 'chain-key-identifier-mismatch', 'chain-malformed', 'chain-unsupported',
-  'chain-signature-invalid'];
+  'chain-signature-invalid', 'malformed-der'];
 
 // Elements name a certificate of cert-key-cases.json or a variant of the corpus (chain-cases.json or
 // key-identifier-cases.json, or chain-validity-cases.json with kind 'validity'). The variants were made once

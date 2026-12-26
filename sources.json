@@ -180,6 +180,57 @@
       "url": "https://www.rfc-editor.org/rfc/rfc7009.txt",
       "sha256": "b2f346d5a87ba9d7f09047901257a65f7ac0b26352095969c25821afab447829",
       "bytes": 23517
+    },
+    {
+      "id": "x690-202102",
+      "url": "https://www.itu.int/rec/T-REC-X.690-202102-I",
+      "sha256": "6ac799a2d1ebed36abe39c9eac3586185bfb7db679f801e737189d6fdb1bbd6c",
+      "bytes": 840764,
+      "note": "The URL is the page of the Recommendation; the hash is of its English PDF."
+    },
+    {
+      "id": "x680-200207",
+      "url": "https://www.itu.int/ITU-T/2001-2004/com17/languages/X.680-0207.pdf",
+      "sha256": "3d5046173a9f086a6d9d53200626575310e62b97f21f7b3b7bcdf2ec62963a24",
+      "bytes": 1244910,
+      "note": "The 2002 edition, cited for the reservation of universal tag 0 in section 8.4. The 2021 edition was not compared."
+    },
+    {
+      "id": "rfc9909",
+      "url": "https://www.rfc-editor.org/rfc/rfc9909.txt",
+      "sha256": "2c77519a6eeff691a2931a86643b0c9346ce7018303316d864cad1e585a5a50b",
+      "bytes": 98131
+    },
+    {
+      "id": "fips205",
+      "url": "https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf",
+      "sha256": "8ef34228276f3386d23cb0da8c14592b8cfb0db3358016bba64df7a004f8d13d",
+      "bytes": 1055752
+    },
+    {
+      "id": "slh-dsa-keygen-vectors",
+      "url": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/3adf0837732eab0f801b387692b2db2166687208/gen-val/json-files/SLH-DSA-keyGen-FIPS205/internalProjection.json",
+      "sha256": "37e3005b8c9592ea602157e46eb7d9cd17d95455b9c5fc0c1a1a4726609c8592",
+      "bytes": 75294,
+      "note": "Published test keys of the National Institute of Standards and Technology, at the commit in the URL. The README of that repository allows use, copies and derivative works with acknowledgement of NIST as the source. Only the keys are used."
+    },
+    {
+      "id": "rfc1034",
+      "url": "https://www.rfc-editor.org/rfc/rfc1034.txt",
+      "sha256": "d6b10a71441df879cc2817d23f2dad120c8a5f87e74eba1e4ed4b743a76a891a",
+      "bytes": 126103
+    },
+    {
+      "id": "rfc3986",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986.txt",
+      "sha256": "3102dae4b68cebe40337730312fcb612297b8928547267e8b3d1ee6002b2d683",
+      "bytes": 141811
+    },
+    {
+      "id": "rfc5321",
+      "url": "https://www.rfc-editor.org/rfc/rfc5321.txt",
+      "sha256": "7d560eddff1b213c17d4e1e5f95005728b2f05bc2b3947f0fcc91717c6707634",
+      "bytes": 225929
     }
   ]
 }

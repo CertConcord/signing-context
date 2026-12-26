@@ -3,22 +3,23 @@ import {parameterSets} from './mu.mjs';
 import {pqClaim} from './pqclaim.mjs';
 import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME, authorityKeyIdValue,
   basicConstraintsValue, bitString, certificateExtensions, generalNamesValue, keyUsageValue,
-  subjectKeyIdValue} from './extensions.mjs';
+  serialNumberFits, subjectKeyIdValue} from './extensions.mjs';
 
 // The certified identifier and public key of the selected key, read from its certificate under RFC 9881
 // sections 2, 4 and 5 and RFC 5280 sections 4.2.1.3 and 4.2.1.12. The whole certificate is walked, and
 // the form of its version, trailing fields, signatureAlgorithm and signatureValue is checked; beyond that, only what
 // those rules need is interpreted.
-// The results come in this order: malformed-der (the whole certificate, including each Extension, the keyUsage and
-// extendedKeyUsage values, and the value of a critical basicConstraints, authorityKeyIdentifier,
-// subjectKeyIdentifier or subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
-// SPKI results, the keyUsage results, certificate-role-invalid, unsupported-critical-extension, then
-// eku-not-document-signing.
+// The results come in this order: malformed-der (the whole certificate, including a serial number whose value is longer than 20 octets, each Extension, the keyUsage and
+// extendedKeyUsage values, and the values of basicConstraints, authorityKeyIdentifier, subjectKeyIdentifier
+// and subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
+// SPKI results, the keyUsage results, certificate-role-invalid, signature-algorithm-mismatch,
+// signature-algorithm-not-allowed, certificate-name-invalid, unsupported-critical-extension, then eku-not-document-signing.
 // RFC 5280 section 4.2 refuses a critical extension that is not recognized or cannot be processed. Recognized here:
 // keyUsage and extendedKeyUsage (processed), basicConstraints (read for the role rule below), the key
 // identifiers (read), and subjectAltName (its GeneralNames are read but not compared: this component binds no
-// identity, and the application processes the names). Their structure is checked only when they are critical, so a
-// non-critical one keeps its result, except basicConstraints under the role rule below. certificatePolicies, nameConstraints, policyConstraints, inhibitAnyPolicy and
+// identity, and the application checks and processes the names; certified does not mean that a name is well formed). Each of these is read whenever it is present, and one that is not
+// DER or not of its type gives malformed-der: RFC 5280 section 4.2 has a recognized extension processed also when it is not
+// critical, and that such a certificate is refused is a rule of this profile. certificatePolicies, nameConstraints, policyConstraints, inhibitAnyPolicy and
 // every other extension are not processed, so they are refused when critical; this is not a full path validator. With the extended key usage extension present the certificate is used only for a listed
 // purpose (RFC 5280 section 4.2.1.12), consistent with keyUsage too. purpose names the first of these that applies:
 // documentSigning (RFC 9336), permitted (a purpose in the caller list, as in RFC 9336 section 4), anyExtendedKeyUsage,
@@ -28,17 +29,27 @@ import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME,
 // service. RFC 5280 has no rule on the extension in CA certificates; some verifiers apply one, so an accepted
 // certificate can still be refused by them.
 // certificate-role-invalid: the certificate contradicts itself about being a CA (RFC 5280 sections 4.2.1.3 and 4.2.1.9).
-//   keyCertSign needs cA. For this basicConstraints is read whether it is critical or not; when it is absent, has no cA,
-//   or is not critical and malformed, cA is not shown.
-//   pathLenConstraint needs cA, and keyCertSign when keyUsage is present. This is checked in a critical basicConstraints
-//   only, because a non-critical one is not read without keyCertSign. Section 4.2.1.9 has a stricter and a weaker sentence
+//   keyCertSign needs a basicConstraints with cA, critical or not.
+//   pathLenConstraint needs cA, and keyCertSign when keyUsage is present, critical or not. Section 4.2.1.9 has a stricter and a weaker sentence
 //   for an absent keyUsage; the weaker one is applied, as the chain check does for an issuer.
 // A CA certificate that is consistent stays certified. The length of a key identifier is not checked: it serves path
 // building and does not concern the role.
 const mlDsaByOidDer = new Map([...parameterSets].map(([oid, set]) => [set.oidDer, oid]));
-const forbiddenBits = [2, 3, 4, 7, 8];       // keyEncipherment, dataEncipherment, keyAgreement, encipherOnly, decipherOnly
+// keyEncipherment, dataEncipherment, keyAgreement, encipherOnly and decipherOnly; chain.mjs applies them to an issuer.
+export const forbiddenBits = [2, 3, 4, 7, 8];
 const allowedBits = [0, 1, 5, 6];            // digitalSignature, nonRepudiation, keyCertSign, cRLSign
 const documentSigningBits = [0, 1];          // digitalSignature, nonRepudiation
+// signature-algorithm-mismatch: the signature field of the tbsCertificate and signatureAlgorithm are not the same octets (RFC 5280
+// sections 4.1.1.2 and 4.1.2.3), or they have parameters with an identifier whose parameters must be absent: ML-DSA (RFC 9881 section
+// 3), or SLH-DSA and HashSLH-DSA (RFC 9909 sections 3 and 4). The parameters of another algorithm are not interpreted.
+// signature-algorithm-not-allowed: both fields name HashML-DSA, which RFC 9881 section 8.3 says must not be used.
+// certificate-name-invalid: the issuer is empty (RFC 5280 section 4.1.2.4), or the subject is empty in a certificate that has no
+// critical subjectAltName (sections 4.1.2.6 and 4.2.1.6), or that has cA or cRLSign (section 4.1.2.6).
+// Those sections say what a CA must do; that such a certificate is refused is a rule of this profile.
+const signatureOids = (first, last) =>        // 2.16.840.1.101.3.4.3.first to last
+  Array.from({length: last - first + 1}, (_, i) => '6086480165030403' + (first + i).toString(16));
+export const withoutParameters = new Set([...signatureOids(17, 31), ...signatureOids(35, 46)]);
+export const hashMlDsa = new Set(signatureOids(32, 34));
 const DOCUMENT_SIGNING = '1.3.6.1.5.5.7.3.36', ANY = '2.5.29.37.0', EMAIL = '1.3.6.1.5.5.7.3.4', CODE = '1.3.6.1.5.5.7.3.3';
 
 import {Malformed, dotted, tlv, walkCertificate} from './der.mjs';
@@ -64,6 +75,7 @@ export function parseCertificate(der) {
   const t = children(der, tbs);
   let i = t[0]?.tag === 0xa0 ? 1 : 0;
   need(t[i]?.tag === 0x02, 'serial');
+  need(serialNumberFits(der.subarray(t[i].start, t[i].end)), 'serial number length');
   for (let k = 1; k <= 5; k++) need(t[i + k]?.tag === 0x30, 'tbs field');
   const spki = t[i + 5];
   const [alg, key, ...spkiRest] = children(der, spki);
@@ -78,8 +90,8 @@ export function parseCertificate(der) {
     if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
     else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
     else {
-      if (critical && id in readers) readers[id](der, value);
-      if (id === BASIC_CONSTRAINTS) basicConstraints = {critical, ...shownRole(der, value)};
+      if (id === BASIC_CONSTRAINTS) basicConstraints = basicConstraintsValue(der, value);
+      else if (id in readers) readers[id](der, value);
       others.push({id, critical});
     }
   }
@@ -90,6 +102,10 @@ export function parseCertificate(der) {
     parametersPresent: params.length === 1,
     keyBits: der.subarray(key.start, key.end),
     signatureAlgorithm: der.subarray(sigOid.start, sigOid.end).toString('hex'),
+    signatureParametersPresent: sigParams.length === 1,
+    signatureFieldsEqual: der.subarray(t[i + 1].off, t[i + 1].end).equals(der.subarray(sigAlg.off, sigAlg.end)),
+    issuerEmpty: t[i + 2].start === t[i + 2].end,
+    subjectEmpty: t[i + 4].start === t[i + 4].end,
     signatureBits: bitString(der, sigValue),
     keyUsages,
     extendedKeyUsages,
@@ -99,15 +115,6 @@ export function parseCertificate(der) {
 }
 const readers = {[BASIC_CONSTRAINTS]: basicConstraintsValue, [AKI]: authorityKeyIdValue, [SKI]: subjectKeyIdValue,
   [SUBJECT_ALT_NAME]: generalNamesValue};
-// A critical value was read before; a malformed one that is not critical shows no cA and no pathLenConstraint.
-function shownRole(der, value) {
-  try {
-    return basicConstraintsValue(der, value);
-  } catch (e) {
-    if (e instanceof Malformed) return {cA: false, pathLen: null};
-    throw e;
-  }
-}
 // ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId, each a DER OBJECT IDENTIFIER: at least one content
 // byte, no subidentifier that starts with 0x80, and a last byte that ends a subidentifier (X.690 section 8.19).
 function purposes(der, value) {
@@ -164,7 +171,14 @@ export function certifiedKey(der, settings = {}) {
   }
   const role = cert.basicConstraints, signsCertificates = cert.keyUsages.length === 1 && bitSet(cert.keyUsages[0], 5);
   if (signsCertificates && !role?.cA) return {result: 'certificate-role-invalid'};
-  if (role?.critical && role.pathLen !== null && !(role.cA && (cert.keyUsages.length === 0 || signsCertificates))) return {result: 'certificate-role-invalid'};
+  if (role && role.pathLen !== null && !(role.cA && (cert.keyUsages.length === 0 || signsCertificates))) return {result: 'certificate-role-invalid'};
+  if (!cert.signatureFieldsEqual) return {result: 'signature-algorithm-mismatch'};
+  if (cert.signatureParametersPresent && withoutParameters.has(cert.signatureAlgorithm)) return {result: 'signature-algorithm-mismatch'};
+  if (hashMlDsa.has(cert.signatureAlgorithm)) return {result: 'signature-algorithm-not-allowed'};
+  if (cert.issuerEmpty) return {result: 'certificate-name-invalid'};
+  const signsCrls = cert.keyUsages.length === 1 && bitSet(cert.keyUsages[0], 6);
+  const namedByExtension = cert.others.some(x => x.critical && x.id === SUBJECT_ALT_NAME);
+  if (cert.subjectEmpty && (role?.cA || signsCrls || !namedByExtension)) return {result: 'certificate-name-invalid'};
   if (cert.others.some(x => x.critical && !(x.id in readers))) return {result: 'unsupported-critical-extension'};
   let purpose = 'unrestricted';
   if (cert.extendedKeyUsages.length === 1) {

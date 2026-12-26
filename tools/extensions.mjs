@@ -1,4 +1,4 @@
-import {Malformed, dotted, element, name, tlv} from './der.mjs';
+import {Malformed, dotted, element, integerContent, name, tlv} from './der.mjs';
 
 // Readers of the certificate extensions that this component recognizes, shared by certkey.mjs and chain.mjs. Each
 // reader takes the DER buffer and the extnValue OCTET STRING node and throws Malformed when the value breaks the
@@ -105,13 +105,14 @@ export const subjectKeyIdValue = (der, value) => body(der, only(der, value, 0x04
 
 // AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0] OPTIONAL, authorityCertIssuer [1] OPTIONAL,
 //   authorityCertSerialNumber [2] OPTIONAL }, with [1] and [2] both present or both absent (X.509 section 9.2.2.1).
-// authorityCertIssuer [1] IMPLICIT GeneralNames is read with generalNames.
+// authorityCertIssuer [1] IMPLICIT GeneralNames is read with generalNames. authorityCertSerialNumber [2] is an IMPLICIT INTEGER, which
+// the certificate walk does not see by its tag, so its content is checked here. Its length is not.
 export function authorityKeyIdValue(der, value) {
   const p = kids(der, only(der, value, 0x30, 'AKI'));
   let k = 0, keyId = null, issuerNames = null, serial = null;
   if (p[k]?.tag === 0x80) keyId = body(der, p[k++]);
   if (p[k]?.tag === 0xa1) generalNames(der, issuerNames = p[k++]);
-  if (p[k]?.tag === 0x82) serial = body(der, p[k++]);
+  if (p[k]?.tag === 0x82) integerContent(serial = body(der, p[k++]));
   need(k === p.length, 'AKI fields');
   need((issuerNames === null) === (serial === null), 'AKI issuer and serial');
   return {keyId, serial};
@@ -124,8 +125,9 @@ export function authorityKeyIdValue(der, value) {
 // SEQUENCE { type-id OBJECT IDENTIFIER, value [0] EXPLICIT ANY }: exactly a DER OBJECT IDENTIFIER and a constructed
 // [0] that holds one element. directoryName holds exactly one Name, which may be empty, in
 // the form that der.mjs name() checks, and registeredID is a DER OBJECT IDENTIFIER.
-// Not checked: the characters of the string names, so that an empty one is accepted, the length of iPAddress, and,
-// beyond the rules of the walk, the attribute values of a directoryName and the inside of x400Address and ediPartyName. No name is compared with anything.
+// rfc822Name, dNSName and uniformResourceIdentifier are IA5Strings, so no octet is above 0x7f.
+// Not checked, beyond the rules of the walk: the attribute values of a directoryName, the value of an otherName, and the inside of
+// x400Address and ediPartyName. No name is compared with anything.
 const CONSTRUCTED_NAMES = new Set([0, 3, 4, 5]);
 function generalNames(der, node) {
   const p = kids(der, node);
@@ -147,9 +149,32 @@ function generalNames(der, node) {
       name(der, m[0]);
     }
     if (choice === 8) dotted(body(der, n));
+    if (choice === 1 || choice === 2 || choice === 6) need(body(der, n).every(x => x < 0x80), 'IA5String');
   }
   return p.length;
 }
 
-// SubjectAltName ::= GeneralNames.
-export const generalNamesValue = (der, value) => generalNames(der, only(der, value, 0x30, 'subjectAltName'));
+// SubjectAltName ::= GeneralNames. Its names also have the rules that RFC 5280 section 4.2.1.6 states itself: a string name is not empty, a
+// dNSName is not one space, a uniformResourceIdentifier has a scheme and a scheme-specific part, an rfc822Name is a Mailbox with no phrase
+// before it, no comment after it and no "<" and ">" around it, and an iPAddress has 4 or 16 octets. An rfc822Name is divided at its last "@",
+// since a quoted local part may contain one. No dNSName or uniformResourceIdentifier has a control character, or the latter a space, and
+// no rfc822Name has 0x00; programs can cut or show such a name in different ways. The full syntax of these names (RFC 1034, RFC 5321, RFC 3986) is not checked.
+export function generalNamesValue(der, value) {
+  const list = only(der, value, 0x30, 'subjectAltName');
+  generalNames(der, list);
+  for (const n of kids(der, list)) {
+    const b = body(der, n), choice = n.tag & 0x1f;
+    if (choice === 1) {
+      const at = b.lastIndexOf(0x40);
+      need(at > 0 && at < b.length - 1, 'rfc822Name');
+      need(b[0] !== 0x3c && b.at(-1) !== 0x3e && b.at(-1) !== 0x29 && !b.includes(0), 'rfc822Name');
+    }
+    if (choice === 2) need(b.length >= 1 && b.every(x => x >= 0x20 && x !== 0x7f) && !(b.length === 1 && b[0] === 0x20), 'dNSName');
+    if (choice === 6) need(b.every(x => x > 0x20 && x !== 0x7f) && /^[A-Za-z][A-Za-z0-9+.-]*:./.test(b.toString('latin1')), 'uniformResourceIdentifier');
+    if (choice === 7) need(b.length === 4 || b.length === 16, 'iPAddress');
+  }
+}
+
+// Whether the value of a serial number, given as the content of its INTEGER, has at most 20 octets (RFC 5280 section 4.1.2.2). The 00 in
+// front of a positive value with its highest bit set is not part of the value.
+export const serialNumberFits = b => b.length <= (b[0] === 0x00 ? 21 : 20);

@@ -27,8 +27,8 @@ const shake256 = (...parts) => {
 };
 const derLength = n => n < 128 ? Buffer.from([n]) : Buffer.from([0x82, n >> 8, n & 0xff]);
 
-// SubjectPublicKeyInfo with absent parameters (RFC 9881 section 2).
-function publicKey(set, raw) {
+// SubjectPublicKeyInfo with absent parameters (RFC 9881 section 2, RFC 9909 section 3).
+export function publicKey(set, raw) {
   assert.equal(raw.length, set.publicKey);
   const algorithm = Buffer.from('300b0609' + set.oidDer, 'hex');
   const bitString = Buffer.concat([Buffer.from([0x03]), derLength(raw.length + 1), Buffer.from([0]), raw]);
@@ -43,7 +43,7 @@ export function externalMu(rawPublicKey, message, context) {
   return shake256(shake256(rawPublicKey), Buffer.from([0, context.length]), context, message);
 }
 
-// Pure ML-DSA verification with the empty context of the CSC profile.
+// Pure ML-DSA verification with the empty context of the CSC profile, or pure SLH-DSA verification (FIPS 205 Algorithm 24) for an SLH-DSA set.
 export function verifyPure(set, rawPublicKey, message, signature, context = Buffer.alloc(0)) {
   if (signature.length !== set.signature) return false;
   return verify(null, message, {key: publicKey(set, rawPublicKey), context}, signature);

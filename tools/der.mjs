@@ -3,11 +3,14 @@
 export class Malformed extends Error {}
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
-// One DER TLV at off within [off, end): low tag numbers only, definite minimal lengths, no overrun.
+// One DER TLV at off within [off, end): low tag numbers only, no tag 0 in either form, definite minimal lengths, no overrun.
+// X.680 section 8.4 reserves universal tag 0 for the encoding rules, so no type has it, and BER uses it only to end an indefinite
+// length (X.690 section 8.1.5), which DER does not have (section 10.1).
 export function tlv(buf, off, end) {
   need(off + 2 <= end, 'truncated');
   const tag = buf[off];
   need((tag & 0x1f) !== 0x1f, 'high tag number');
+  need((tag & 0xdf) !== 0, 'tag 0');
   let len = buf[off + 1];
   let hdr = 2;
   if (len & 0x80) {
@@ -37,6 +40,12 @@ export function members(buf, node) {
 const PRIMITIVE = new Set([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0c, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
   0x1a, 0x1b, 0x1c, 0x1e]);
 
+// The content of a DER INTEGER: at least one octet, and minimal (X.690 section 8.3).
+export function integerContent(b) {
+  need(b.length >= 1, 'empty INTEGER');
+  need(b.length === 1 || !(b[0] === 0x00 && b[1] < 0x80 || b[0] === 0xff && b[1] >= 0x80), 'non-minimal INTEGER');
+}
+
 // The rules of the walk for one element and everything inside it. A loop over an explicit stack, so that a deep nesting from the service gives a result and not a stack overflow.
 export function element(buf, root) {
   const stack = [root];
@@ -47,9 +56,7 @@ export function element(buf, root) {
     if (node.tag === 0x01) need(node.end - node.start === 1 && (buf[node.start] === 0x00 || buf[node.start] === 0xff), 'BOOLEAN');
     if (node.tag === 0x05) need(node.end === node.start, 'NULL');
     if (node.tag === 0x02) {
-      const n = node.end - node.start, a = buf[node.start], b = buf[node.start + 1];
-      need(n >= 1, 'empty INTEGER');
-      need(n === 1 || !(a === 0x00 && b < 0x80 || a === 0xff && b >= 0x80), 'non-minimal INTEGER');
+      integerContent(buf.subarray(node.start, node.end));
     }
     if (node.tag & 0x20) {
       const m = members(buf, node);
@@ -107,7 +114,7 @@ export function attributes(buf, node) {
 }
 
 // Walks every element of a certificate. Extension values and BIT STRING contents are opaque octets here. Checked:
-// each length is minimal and each element fits its parent (tlv); an INTEGER has at least one octet and is minimal
+// each length is minimal, each element fits its parent and none has universal tag 0 (tlv); an INTEGER has at least one octet and is minimal
 // (section 8.3.2); an OBJECT IDENTIFIER is DER (section 8.19), so an extension is not hidden under another encoding of
 // its identifier; a BOOLEAN is the one octet 0x00 or 0xff (sections 8.2.1 and 11.1); a NULL is empty (section 8.8); a
 // universal string, INTEGER, BOOLEAN, OBJECT IDENTIFIER, NULL or time is primitive; and the issuer and subject have

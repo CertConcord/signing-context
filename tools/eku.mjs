@@ -115,7 +115,7 @@ const nameRules = ['form', 'other-name', 'directory-name', 'registered-id', 'wal
 const nameFormRules = ['name', 'rdn', 'atv', 'type'];
 
 // GeneralNames form vectors: each rule in a critical subjectAltName through the certified key and credential
-// selection, beside its non-critical form; authorityCertIssuer in the selected certificate and in a chain issuer.
+// selection, and in one that is not critical; authorityCertIssuer in the selected certificate and in a chain issuer.
 export function replayGeneralNamesCases(doc, privateKeyDoc) {
   const ids = new Set();
   for (const c of doc.cases) {
@@ -125,13 +125,16 @@ export function replayGeneralNamesCases(doc, privateKeyDoc) {
     assert.equal(runActor(c.actor, list, {}, privateKeyDoc, c.id).result, c.expect, c.id);
   }
   for (const r of nameRules) {
-    for (const [actor, expect] of [['client', 'malformed-der'], ['credential', 'malformed-der'], ['client', 'certified']]) {
-      assert(doc.cases.some(c => c.rule === r && c.actor === actor && c.expect === expect), r + actor + expect);
+    for (const actor of ['client', 'credential']) {
+      assert(doc.cases.some(c => c.rule === r && c.actor === actor && c.expect === 'malformed-der'), r + actor);
     }
+    assert(doc.cases.some(c => c.rule === r && c.id.endsWith('-non-critical') && c.actor === 'client' && c.expect === 'malformed-der'), r + 'non-critical');
   }
-  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 5, 'not-checked');
-  for (const p of ['aki-', 'ca1-aki-']) {
-    assert(doc.cases.some(c => c.rule === 'aki' && c.id.startsWith(p) && c.expect === 'chain-malformed'), p);
+  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 3, 'not-checked');
+  // The characters of a string name and the length of an iPAddress, which serial-name-cases.json supersedes.
+  assert.equal(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'malformed-der').length, 2, 'checked now');
+  for (const [p, expect] of [['aki-', 'malformed-der'], ['ca1-aki-', 'chain-malformed']]) {
+    assert(doc.cases.some(c => c.rule === 'aki' && c.id.startsWith(p) && c.expect === expect), p);
     assert(doc.cases.some(c => c.rule === 'aki' && c.id.startsWith(p) && c.expect === 'chain-consistent'), p);
   }
   return doc.cases.length;
@@ -150,12 +153,12 @@ export function replayNameFormCases(doc, privateKeyDoc) {
   for (const r of nameFormRules) {
     for (const [prefix, actor, expect] of [['subject-', 'client', 'malformed-der'], ['subject-', 'credential', 'malformed-der'],
       ['issuer-', 'client', 'malformed-der'], ['issuer-', 'chain-array', 'malformed-der'], ['ca1-issuer-', 'chain-array', 'chain-malformed'],
-      ['san-directory-name-', 'client', 'malformed-der'], ['san-directory-name-', 'credential', 'malformed-der'],
-      ['san-directory-name-', 'client', 'certified']]) {
+      ['san-directory-name-', 'client', 'malformed-der'], ['san-directory-name-', 'credential', 'malformed-der']]) {
       assert(doc.cases.some(c => c.rule === r && c.id.startsWith(prefix) && c.actor === actor && c.expect === expect), r + prefix + actor + expect);
     }
+    assert(doc.cases.some(c => c.rule === r && c.id.endsWith('-non-critical') && c.actor === 'client' && c.expect === 'malformed-der'), r + 'non-critical');
   }
-  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 8, 'not-checked');
+  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 7, 'not-checked');
   assert(doc.cases.some(c => c.rule === 'order' && c.expect === 'malformed-der'), 'order');
   return doc.cases.length;
 }
@@ -179,7 +182,9 @@ export function replayTbsStructureCases(doc, privateKeyDoc) {
   for (const [actor, expect] of [['client', 'certified'], ['credential', 'selected'], ['chain-array', 'chain-consistent']]) {
     assert(doc.cases.some(c => c.rule === 'correct' && c.actor === actor && c.expect === expect), actor + expect);
   }
-  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 4, 'not-checked');
+  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 3, 'not-checked');
+  // An empty dNSName, which serial-name-cases.json supersedes.
+  assert.equal(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'malformed-der').length, 1, 'checked now');
   return doc.cases.length;
 }
 
@@ -204,7 +209,7 @@ export function replayPrimitiveDerCases(doc, privateKeyDoc) {
   for (const [actor, expect] of [['client', 'certified'], ['credential', 'selected'], ['chain-array', 'chain-malformed']]) {
     assert(doc.cases.some(c => c.rule === 'signature-unused-bit' && c.actor === actor && c.expect === expect), 'signature-unused-bit' + actor);
   }
-  assert(doc.cases.filter(c => c.rule === 'not-checked' && c.expect === 'certified').length >= 4, 'not-checked');
+  assert(doc.cases.some(c => c.rule === 'not-checked' && c.expect === 'certified'), 'not-checked');
   return doc.cases.length;
 }
 
