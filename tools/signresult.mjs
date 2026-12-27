@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {algorithmProtectionResults, checkAlgorithmProtection} from './algorithmprotection.mjs';
 import {certifiedKey} from './certkey.mjs';
+import {checkCmsInput} from './cms.mjs';
 import {externalMu, parameterSets, verifyPure} from './mu.mjs';
 import {validClientId} from './replay.mjs';
 import {isObject} from './serviceinfo.mjs';
+import {checkSigningCertificate, signingCertificateResults} from './signingcert.mjs';
 import {checkValidity} from './validity.mjs';
 
 // The client accepts the bytes of a completed one-hash signatures/signHash result (CSC API 2.2.0 section 11.13) only
@@ -11,6 +14,7 @@ import {checkValidity} from './validity.mjs';
 // of its validity check before submission, and the document bytes. A credentials/info response read later replaces none
 // of them, and a signature that arrives after notAfter is not refused by this check. The checks run in this order:
 //   1. held state   selection, certified key and validity before submission (checkValidity); results pass through.
+//                   Then, when held.cms is there, the document is what CMS has ML-DSA sign (checkCmsInput of cms.mjs); results pass through.
 //   2. request      hashes is one entry equal to the external μ of the held document under the selected key with the
 //                   empty context (RFC 9881 Appendix D).
 //   3. algorithm    signAlgo is the algorithm of the selected key, and hashAlgorithmOID and signAlgoParams are absent.
@@ -26,10 +30,12 @@ import {checkValidity} from './validity.mjs';
 //   6. encoding     the string length and padding are those of standard base64 for the signature size, checked
 //                   before decoding; then the string is canonical (no other characters, no nonzero unused bits).
 //   7. signature    pure ML-DSA verification of the held document under the selected key, which is Signμ over μ.
+//   8. certificate  when held.cms states signed attributes, the certificate that they name is the selected one (checkSigningCertificate of signingcert.mjs).
+//   9. algorithms   then too, the algorithm identifiers that they copy are the stated digest and the selected key (checkAlgorithmProtection of algorithmprotection.mjs).
 // A pending response does not show that the key was or will be used; the client polls and does not sign again. Not checked:
 // the HTTP status, whether the responseID is the one of an earlier response, and the credentialID of the request.
 // acceptResult reads a body alone. A client reads the response to signatures/signHash with acceptSignHash, which calls
-// acceptResult for the body, and the answer to signatures/signPolling with acceptPoll, which shares steps 1 to 4, 6 and 7
+// acceptResult for the body, and the answer to signatures/signPolling with acceptPoll, which shares steps 1 to 4 and 6 to 9
 // and has its own rules for the body.
 // A refused or missing result does not show that the service did not sign: the authorization can be spent, and the
 // client follows the draft's lookup and retry rules instead of sending a new signing request because of the refusal.
@@ -40,6 +46,8 @@ const shaped = (s, n) => {
   return s.length === 4 * Math.ceil(n / 3) && !s.slice(0, body).includes('=') && s.slice(body) === '='.repeat(pad);
 };
 const outcomeStates = ['unresolved', 'not-invoked'];
+// The results of steps 8 and 9, which come only when nothing else is wrong.
+export const attributeResults = new Set([...signingCertificateResults, ...algorithmProtectionResults]);
 const canonical = s => Buffer.from(s, 'base64').toString('base64') === s;
 
 // latest is a credentials/info response read after submission and arrivedAt the time the result arrived. Both are
@@ -77,6 +85,7 @@ const sameCredential = (held, signRequest) => nonempty(signRequest.credentialID)
 //                   section 4 of the draft, not of CSC. A request of mode "S" is not polled, so the setting is not read.
 //   5. mode "A"     validity_period, when present, is a positive integer of milliseconds, and response_uri, when present,
 //                   a nonempty string. CSC says that both are ignored when the mode is not "A", so they are not read then.
+//   6. attributes   steps 8 and 9 above, last, so that every other result stays as it is without them.
 // Ready says only that the client's own request is consistent. It does not show that the service accepts the request or
 // that it signs the mu that was sent and applies Sign-mu to it, and the client still reads each response with the check of
 // its exchange. Not checked: whether clientData is fresh and unpredictable, which one request cannot show; a maximum
@@ -95,7 +104,10 @@ export function checkSignRequest(held, signRequest) {
     if (has('validity_period') && !(Number.isSafeInteger(signRequest.validity_period) && signRequest.validity_period > 0)) return {result: 'validity-period-invalid'};
     if (has('response_uri') && !nonempty(signRequest.response_uri)) return {result: 'response-uri-invalid'};
   }
-  return {result: 'ready'};
+  const checked = checkSigningCertificate(r.document, r.cms, r.certificate);
+  if (checked.result !== 'signing-certificate-consistent') return checked;
+  const protection = checkAlgorithmProtection(r.document, r.cms, r.algo);
+  return protection.result === 'algorithm-protection-consistent' ? {result: 'ready'} : protection;
 }
 
 // The client reads the response to its signatures/signHash request (CSC API 2.2.0 section 11.13).
@@ -139,7 +151,7 @@ export function acceptSignHash(held, signRequest, reply) {
 //   5. body of 200  an object. outcomeState is read first, as in step 5 above, but only the client-ID form defines it, so
 //                   with an ordinary ID any outcomeState is invalid; acceptResult does not know the form and allows both values.
 //                   Without signatures the result is signatures-missing, also beside a responseID: CSC gives 202 and not
-//                   200 for unfinished processing and lists no responseID in this answer. Steps 5 to 7 above read signatures.
+//                   200 for unfinished processing and lists no responseID in this answer. Steps 5 to 9 above read signatures.
 // An answer carries no ID that CSC defines, so the client cannot see which request it belongs to. The answer to another
 // request over the same document under the same key is accepted, because it is a valid signature over the held document;
 // one over another document or by another key fails the verification. A refused poll does not show that the service did
@@ -173,17 +185,21 @@ function heldRequest(held, signRequest) {
   if (v.result !== 'valid') return {result: v.result};
   const set = parameterSets.get(v.algo);
   const document = Buffer.from(held.document, 'base64');
+  if (Object.hasOwn(held, 'cms')) {
+    const {result} = checkCmsInput(document, held.cms, v.algo);
+    if (result !== 'cms-consistent') return {result};
+  }
   const mu = externalMu(v.publicKey, document, Buffer.alloc(0));
   const hashes = signRequest?.hashes;
   if (!Array.isArray(hashes) || hashes.length !== 1 || hashes[0] !== mu.toString('base64')) return {result: 'request-hash-mismatch'};
   if (signRequest.signAlgo !== v.algo || Object.hasOwn(signRequest, 'hashAlgorithmOID') || Object.hasOwn(signRequest, 'signAlgoParams')) return {result: 'request-algorithm-mismatch'};
   const mode = Object.hasOwn(signRequest, 'operationMode') ? signRequest.operationMode : 'S';
   if (mode !== 'A' && mode !== 'S') return {result: 'request-mode-invalid'};
-  return {algo: v.algo, publicKey: v.publicKey, set, document, mode};
+  return {algo: v.algo, publicKey: v.publicKey, set, document, mode, cms: held.cms, certificate: Buffer.from(held.response.cert.certificates[0], 'base64')};
 }
 
-// The rest of step 5 for a signatures member that is present and not null, then steps 6 and 7.
-function readSignatures({algo, publicKey, set, document}, list) {
+// The rest of step 5 for a signatures member that is present and not null, then steps 6 to 9.
+function readSignatures({algo, publicKey, set, document, cms, certificate}, list) {
   if (!Array.isArray(list)) return {result: 'signatures-not-array'};
   if (list.length !== 1) return {result: 'signatures-count'};
   const s = list[0];
@@ -192,6 +208,10 @@ function readSignatures({algo, publicKey, set, document}, list) {
   if (!canonical(s)) return {result: 'signature-encoding'};
   const signature = Buffer.from(s, 'base64');
   if (!verifyPure(set, publicKey, document, signature)) return {result: 'signature-invalid'};
+  const checked = checkSigningCertificate(document, cms, certificate);
+  if (checked.result !== 'signing-certificate-consistent') return checked;
+  const protection = checkAlgorithmProtection(document, cms, algo);
+  if (protection.result !== 'algorithm-protection-consistent') return protection;
   return {result: 'accepted', algo, signature};
 }
 

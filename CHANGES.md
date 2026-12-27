@@ -2,6 +2,107 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01: one list of superseded expectations
+
+- New: `superseded.json` lists the 113 cases of earlier corpora whose expectation a later change replaced, with the earlier expectation, the present one, the section of this file that made the change and a corpus that holds the present result. A member that the present expectation leaves out, such as `selected`, has no value any more.
+- The lists `superseded` in six corpora stay as they are and agree with it. In `credential-list-cases.json` 16 more cases of the array `through` take their result from a listed case; they are not listed again.
+- No result changes.
+
+## Draft 01: the SignerInfo of a CMS signature
+
+- New: a client that has put its signature into a SignerInfo can check that SignerInfo against its held state before it goes into a SignedData. The version, the signer identifier, the digest algorithm, the signed attributes, the signature algorithm and the signature are compared, and then the checks of the signing certificate and of the algorithms run. There are ten new results, in the table of the order of the rules.
+- A SignerInfo in BER is refused, and so are parameters of the digest algorithm and an issuer name with other octets than in the certificate. The first and the last are rules of this profile, and the second is the rule for whoever makes the identifier.
+- The content of the unsigned attributes and the rest of the SignedData are not checked.
+- A result that names a fault of the SignerInfo is no reason to sign again: the client assembles it again from the signature that it has.
+- The new `signer-info-cases.json` corpus has 170 vectors. No other check calls the new one, and no earlier vector changes its result.
+
+## Draft 01: limits for large and nested replies
+
+- The comparison of `cert/issuerDN` and `cert/subjectDN` with the certificate has a limit. When an RDN of more than 16 values has one that cannot be compared or a short name that is not known, and no difference is shown, the new results are `issuer-dn-over-limit` and `subject-dn-over-limit`. Names that are equal have no such limit, and the time to compare them grows in proportion to their values. This is stricter than `not-compared`, which a shorter RDN of this kind still has.
+- A serial number, name or listed identifier of more than 393216 characters gives `serial-number-over-limit`, one of the two results above, `qc-statements-over-limit` or `policy-over-limit`. Before, a serial number of hundreds of millions of digits ended the check with an exception.
+- `readCredentialList` now returns the members of the entry that the credentialInfo table defines and leaves out the others, so a caller that read another member from it no longer finds it. Before, it copied the whole entry, and an entry with a deeply nested member ended the check with an exception.
+- The new `reply-limit-cases.json` corpus has 122 vectors. No earlier vector changes its result.
+
+## Draft 01: the algorithm identifiers in signed attributes
+
+- When the member `cms` states signed attributes, a CMSAlgorithmProtection attribute of RFC 6211 in them must now have the stated digest algorithm and the algorithm of the selected key. Before, it was not read, and one with other algorithms gave `ready`, `accepted` or `submittable`. There are six new results, in the table of the order of the rules.
+- An absent attribute is not refused. The identifier in RFC 6211 and the one in the IANA registry differ, and an attribute with either is checked. Two attributes, one with each, are not a repetition.
+- Parameters are refused, also NULL for a digest algorithm. The RFCs require this of whoever makes the identifier; RFC 6211 leaves the comparison of NULL with absent parameters to the implementer.
+- The new results come after those of the signing certificate and in the same places, so an input that was refused before has the same result. The client must not sign again because of one of them.
+- Two vectors of `cms-input-cases.json`, which used this attribute as an example of one that is not read, change from `ready`: `other-twice` gives `algorithm-protection-repeated` and `other-no-value` gives `algorithm-protection-malformed`.
+- The new `algorithm-protection-cases.json` corpus has 248 vectors and lists these two under `superseded`.
+- The draft now says that a failed check before submission shows nothing about what became of the request, because the replies are then not read.
+
+## Draft 01: the signing certificate in signed attributes
+
+- When the member `cms` states signed attributes, a signing-certificate-v2 or signing-certificate attribute of RFC 5035 in them must now name the selected certificate. Before, neither was read, and attributes that name another certificate gave `ready`, `accepted` or `submittable`. There are six new results, in the table of the order of the rules.
+- An attribute that is absent is not refused, and with either one alone the same rules apply. The older attribute has a SHA-1 digest and binds the certificate only as strongly as that.
+- That the issuer name must have the same octets as the one in the certificate is a rule of this profile. A digest algorithm with parameters is refused, which the RFCs require of whoever makes the value; for SHA-2 a verifier must accept NULL.
+- The new results come last. An input that was refused before has the same result, also in the check before submission, where a later step comes first. When the replies to a submitted request are read, a signature that verifies gives the new result with its exchange, and the client must not sign again because of it.
+- Identifiers after the first are checked for their form only, and a pass does not show conformance to CAdES.
+- The new `signing-certificate-cases.json` corpus has 222 vectors. No earlier vector changes its result.
+
+## Draft 01: the time of the proposed WebAuthn models
+
+- The models of the proposed authenticator and of the browser origin gate now answer while time is unavailable. Before, both stopped with an error at a reading earlier than the latest one or at a value that is not a safe integer of 0 or more, and the draft did not say what to do then.
+- Such a reading now makes time unavailable until a recovery with a reading not earlier than the latest one. The latest reading is kept, also one seen while time is unavailable, and in the browser it is kept across a reload and a reset.
+- While time is unavailable no key is invoked and no result is returned or shown to a page. A sign request that nothing else refuses gets `clock-unavailable` in the models and changes no state, and a status lookup of a held result gets `unknown`. That `unknown` does not say that the operation was not executed.
+- New: the proposed error value `time-unavailable-retry-later`, 11, for such a sign request, so that a caller can tell it from a spent operation. It is part of the proposed amendment and of no published version.
+- A result is erased as soon as a reading has reached its deadline, also while time is unavailable. The draft states the cost: one wrong reading far in the future erases every held result whose deadline it has reached, and after the next correct reading nothing is signed or returned until the clock reaches it.
+- The models assume that the browser and the authenticator read the same clock. Two clocks that differ are not modelled.
+- The new `webauthn-time-cases.json` corpus has 120 vectors. No earlier vector changes its result.
+
+## Draft 01: the time of the signing service
+
+- The reference model of the service now keeps the latest reading of its clock, also one seen while time is unavailable, and keeps it across a restart. A reading earlier than the latest one, or a value that is not a safe integer of 0 or more, makes time unavailable until a recovery. Before, the time was taken as given, so an authorization that had expired could be used and renewed again after an earlier reading, and the signer was invoked.
+- While time is unavailable the model admits, dispatches, renews and completes nothing and discloses no completed result. The new states are `clock-unavailable` and, for a completion whose retention deadline is not a safe integer, `deadline-unrepresentable`. Before, such a completion was `completed`.
+- The time of the RSA exception now also keeps its latest reading, across a restart too. Before, an RSA operation could start after the deadline had been seen when a later reading was before it.
+- Three rules are less strict. First, a value that is no time, such as a fraction, a text or a number above the safe integers, now erases no result. Before, such a value that compared as later than the retention deadline erased the result; now the result can be disclosed after a recovery within the deadline.
+- Second, such a value now stops no reservation at dispatch. Before, a value that compared as later than the expiry of the authorization stopped the reservation as `authorization-expired`; now the reservation is kept and the signer can be invoked after a recovery within the expiry.
+- Third, a request that is refused while time is unavailable changes no state. A refused renewal does not end the current SAD or shorten its expiry, a refused submission can be admitted later, and the retention of a result starts at the completion that is accepted after the recovery. Before, each of these took effect at once. Another result than the first one delivered is still refused as `immutable-result`, also after a restart.
+- The draft states the cost: one wrong reading far in the future expires every authorization, erases every completed result with an earlier deadline and stops admission until the clock reaches it.
+- The new `service-time-cases.json` corpus has 180 vectors. No earlier vector changes its result.
+
+## Draft 01: the readings of the platform clock
+
+- The proposed remote-key boundary now keeps the latest time of all clock readings, also of those seen while the clock is unavailable, and keeps it across a restart. A recovery with an earlier time leaves the clock unavailable. Before, such a reading was not kept, so a recovery with an earlier time could disclose a result again after a time beyond its deadline had been seen, and could admit a new request.
+- A completed result is now erased as soon as a reading has reached its deadline, also while the clock is unavailable. Before, it was erased only at the recovery.
+- The draft now says what a reading is, a safe integer of 0 or more in whole seconds, that any other value makes the clock unavailable, and that the start time is a reading too.
+- The draft states the cost: one wrong reading far in the future erases every completed result with an earlier deadline and withholds disclosure and admission until the clock reaches it.
+- The new `clock-reading-cases.json` corpus has 128 vectors. No earlier vector changes its result.
+
+## Draft 01: the bytes of an ML-DSA signature for CMS
+
+- New: a client can state that its document is for a CMS signature, with a member `cms` in the held state or in the record before submission. The document is then checked under RFC 9882 and RFC 5652 before the hash of the request: it must be the signed attributes with the tag of a SET OF, with a content-type and a message-digest that fit the content, or the content itself when there are no signed attributes. The 16 new results are in the table of the order of the rules.
+- A digest algorithm that RFC 9882 does not list for the parameter set is refused. That is a rule of this profile; the RFC only allows a verifier to refuse it.
+- A request without the member has the same result as before. A pass does not show that the SignedData is valid: the other fields of the SignerInfo and other attributes are not checked, and content that itself looks like signed attributes is not refused.
+- The new `cms-input-cases.json` corpus has 230 vectors with the published signatures of RFC 9882 Appendix B. No earlier vector changes its result.
+
+## Draft 01: the usage period of the private key
+
+- The validity check now reads the privateKeyUsagePeriod extension of the selected certificate and refuses a private key outside that period. New results are `private-key-period-malformed`, `private-key-period-empty`, `private-key-not-yet-usable` and `private-key-period-ended`. Before, the extension was not read, so a key whose period had ended could be `valid`. The refusals are rules of this profile: they follow RFC 3280 section 4.2.1.4, which RFC 5280 has replaced, and RFC 5280 has the syntax only.
+- The check of a signing request, the check before submission and the readers of a signing response and of a polling answer call the validity check and pass these results on.
+- The extension is not read in the certificates of a chain, and the draft says why.
+- The new `private-key-period-cases.json` corpus has 123 vectors, and the new `second-extension-cases.json` corpus has 5 for behavior that does not change. No earlier vector changes its result.
+
+## Draft 01: certificates without revocation information
+
+- The certified key now reads the noRevAvail extension of RFC 9608. A certificate that has it together with basicConstraints with cA true, CRL Distribution Points, Freshest CRL or an `id-ad-ocsp` access method is refused with the new result `revocation-extension-conflict`, as section 3 of the RFC requires of a relying party. Before, it was `certified`. A noRevAvail whose value is not a DER NULL, and an Authority Information Access beside it that cannot be read, now give `malformed-der`. Every check that reads the certified key passes these results on.
+- The chain check now refuses an issuer with noRevAvail, also a self-signed last element, with the new result `chain-revocation-extension-conflict`. Before, such a chain could be `chain-consistent`.
+- A certificate that is accepted with noRevAvail is not shown to be unrevoked: this component still checks no revocation.
+- New: the table of the order of the rules in the draft has a row for the certificate chain, and the check compares it with the code.
+- The new `no-revocation-cases.json` corpus has 119 vectors, and the new `refusal-input-cases.json` corpus has 4 for behavior that does not change. The certificates of the first are signed with a published test key, as its note says, and are not trust anchors. No earlier vector changes its result.
+
+## Draft 01: names and statements in a credential response
+
+- The certificate selection now compares `cert/issuerDN` and `cert/subjectDN` with the certificate. New results are `issuer-dn-malformed`, `issuer-dn-mismatch` and `issuer-dn-reversed`, and the same three with `subject-dn`. Before, the names were not read, so a response with the name of another person or issuer could be `selected`. A value of the certificate in another type than TeletexString, UTF8String, PrintableString, IA5String, NumericString, VisibleString, BMPString and UniversalString, is not compared with text: a response can state any text for it, and the result says `not-compared`. The same holds for a TeletexString with a control octet. When a TeletexString and the text both have a character that PrintableString lacks, they are not compared either, so another name with such a character is not refused.
+- The certificate selection now refuses a response to a request with `certInfo` true that has no `cert/issuerDN` or no `cert/subjectDN`, with the new results `issuer-dn-missing` and `subject-dn-missing`. Before, such a response could be `selected`. The validity check, the reader of a `credentials/info` reply and the reader of a credential list pass these results on.
+- The certificate selection now refuses a value in `cert/qcStatements` or `cert/policy` that the certificate does not have. New results are `qc-statements-malformed`, `qc-statements-mismatch`, `policy-malformed` and `policy-mismatch`, and `malformed-der` when the response has the member and the extension cannot be read. Before, the two members were not read, so a response could be `selected` that claimed a qualified certificate without a basis in the certificate.
+- A `selected` result now has `issuerDN`, `subjectDN`, `qcStatements` and `policy`, which say what the response showed for each member.
+- The draft now says that an application takes names, statements and policies from the certificate, and that their agreement does not show that a certificate or signature is qualified. Its table of the order of the rules now also has the three results of the certified key for signature algorithm fields and names, which it lacked, and the check fails when a row of that table and the results of the code differ in a name or in their order. The row for the challenge reply is corrected: `response-refused` now stands before `challenge-malformed`, because the status is tested first and the body of a refused reply is not read. No result changes.
+- The new `reply-names-cases.json` corpus has 282 vectors. It also lists 55 results of earlier vectors that are superseded; each of them asks for `certInfo` and has no names, and its list `copies` gives the two names with which the vector has its earlier result. `credential-info-cases.json`: `chain-end-entity-first`, `chain-one-element`, `single-one-element`, `cert-status-absent`, `serial-number-lower-case`, `serial-number-leading-zero`, `key-len-not-compared`; `validity-cases.json`: `csc-fields-match`, `valid-to-one-second-off`, `valid-from-one-second-off`, `valid-from-as-utctime-text`, `valid-to-absent-cert-info-true`, `order-csc-field-before-clock`, `valid-from-year-0050-differs-from-1950`; `certificate-der-cases.json`: `serial-00ff-as-FF`, `serial-00ff-as-00FF`, `serial-zero-as-0`; `credential-list-cases.json`: `cert-info-true`, `info-chain-end-entity-first`, `info-chain-one-element`, `info-single-one-element`, `info-cert-status-absent`, `info-serial-number-lower-case`, `info-serial-number-leading-zero`, `info-key-len-not-compared`, `authorization-both-absent`, `authorization-scal-2`, `authorization-scal-1`, `authorization-scal-2-multisign-1`, `authorization-scal-1-multisign-5`, `authorization-multisign-1`, `authorization-multisign-5`, `authorization-multisign-above-2-to-53`, `authorization-chain-scal-2-multisign-5`; `credential-authorization-cases.json`: `both-absent`, `scal-2`, `scal-1`, `scal-2-multisign-1`, `scal-1-multisign-5`, `multisign-1`, `multisign-5`, `multisign-above-2-to-53`, `chain-scal-2-multisign-5`; `discovery-reply-cases.json`: `credential-200`, `credential-200-chain`, `credential-200-certificate-status-absent`, `request-certificates-absent`, `request-auth-info-false`, `request-other-members-not-read`; `check-order-cases.json`: `validity-malformed-before-missing`, `validity-empty-before-missing`, `validity-from-missing-before-to-malformed`, `validity-from-malformed-before-to-missing`, `validity-from-mismatch-before-to-missing`, `validity-fields-before-clock`. These files do not change, and a consumer that replays them takes the new results from the list. The notes of those vectors describe the earlier results.
+- The certificates of this corpus are signed with a published test key, as its note says, and are not trust anchors.
+
 ## Draft 01: serial numbers and names of a certificate
 
 - The certified key now refuses a serial number whose value is longer than 20 octets with `malformed-der`. Before, such a certificate could be `certified`. The chain check gives `chain-malformed` for one in an issuer and in a last element that is not self-signed. Before, such an array could be `chain-consistent`. The serial number of a self-signed last element has no limit.

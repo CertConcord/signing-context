@@ -14,6 +14,9 @@ const validResolvedKey = value =>
 const validRetention = value => Number.isInteger(value) &&
   value >= 1 && value <= 0xffffffff;
 
+// A reading of a trusted clock is a safe integer of 0 or more. Any other value is no time and is not rounded.
+export const validTime = value => Number.isSafeInteger(value) && value >= 0;
+
 function sameKey(selection, record) {
   return selection.provider === record.provider &&
     selection.keyIdentity === record.keyIdentity;
@@ -55,12 +58,13 @@ export function replayRemoteCases(corpus) {
       vector.operationRetention : corpus.operationRetention;
     const records = new Map();
     let selection = structuredClone(corpus.baseSelection);
-    let now = 0;
-    let clockAvailable = true;
+    // The latest reading that the platform has observed, in any state of the clock. It is durable, like the operation records.
+    let latest = null;
+    let clockAvailable = false;
     let invocations = 0;
     function expireCompleted() {
       for (const entry of records.values()) {
-        if (entry.phase === 'completed' && now >= entry.resultDeadline) {
+        if (entry.phase === 'completed' && latest >= entry.resultDeadline) {
           entry.phase = 'spent';
           entry.signature = null;
           entry.completedAt = null;
@@ -68,6 +72,21 @@ export function replayRemoteCases(corpus) {
         }
       }
     }
+    // Takes one reading and says whether the clock is trusted with it. A reading that is no time, or is earlier than the latest one, makes the
+    // clock unavailable. A later reading counts in any state of the clock and erases each result whose deadline it has reached, because no
+    // recovery is accepted before that reading. Only a recovery makes an unavailable clock available again.
+    function observe(reading, recovery = false) {
+      if (!validTime(reading) || latest !== null && reading < latest) {
+        clockAvailable = false;
+        return false;
+      }
+      latest = reading;
+      expireCompleted();
+      if (recovery) clockAvailable = true;
+      return clockAvailable;
+    }
+    // The start time is a reading too. When it is no time, there is no latest reading and any time can recover the clock.
+    observe(Object.hasOwn(vector, 'startsAt') ? vector.startsAt : 0, true);
     function outcomeEvidence(step, entry, origin, operationId) {
       return {
         authenticated: true, signatureVerified: true,
@@ -87,16 +106,8 @@ export function replayRemoteCases(corpus) {
       const record = records.get(recordKey);
       let state;
       let pageSignature = null;
-      if ((step.action === 'status' || step.action === 'sign' ||
-           step.action === 'deliverOutcome') && clockAvailable) {
-        const observedTime = Object.hasOwn(step, 'clockNow') ? step.clockNow : now;
-        if (!Number.isSafeInteger(observedTime) || observedTime < now)
-          clockAvailable = false;
-        else {
-          now = observedTime;
-          expireCompleted();
-        }
-      }
+      if (Object.hasOwn(step, 'clockNow'))
+        observe(step.clockNow);
       if (step.action === 'changeSelection') {
         selection = {...selection, ...structuredClone(step.selectionPatch)};
         state = 'selection-changed';
@@ -106,27 +117,12 @@ export function replayRemoteCases(corpus) {
           if (entry.phase === 'reserved') entry.phase = 'spent';
         state = 'restarted';
       } else if (step.action === 'advance') {
-        if (!clockAvailable || !Number.isSafeInteger(step.now) || step.now < now) {
-          clockAvailable = false;
-          state = 'clock-unavailable';
-        } else {
-          now = step.now;
-          expireCompleted();
-          state = 'time-advanced';
-        }
+        state = observe(step.now) ? 'time-advanced' : 'clock-unavailable';
       } else if (step.action === 'clockUnavailable') {
         clockAvailable = false;
         state = 'clock-unavailable';
       } else if (step.action === 'clockRecovered') {
-        if (!Number.isSafeInteger(step.now) || step.now < now) {
-          clockAvailable = false;
-          state = 'clock-unavailable';
-        } else {
-          now = step.now;
-          clockAvailable = true;
-          expireCompleted();
-          state = 'clock-recovered';
-        }
+        state = observe(step.now, true) ? 'clock-recovered' : 'clock-unavailable';
       } else if (step.action === 'inspectPhase') {
         state = record?.phase ?? 'absent';
       } else if (step.action === 'inspectResult') {
@@ -177,7 +173,7 @@ export function replayRemoteCases(corpus) {
             pageSignature = record.signature;
           }
         } else if (step.action === 'status') state = 'unknown';
-        else if (!Number.isSafeInteger(now + retention))
+        else if (!Number.isSafeInteger(latest + retention))
           state = 'clock-unavailable';
         else {
           // Resolve the effective provider/key, algorithm and bytes before any invocation.
@@ -213,14 +209,11 @@ export function replayRemoteCases(corpus) {
                 admitted.phase = 'unresolved';
                 state = 'lost';
               } else {
-                const outcomeAt = Object.hasOwn(step, 'outcomeAt') ? step.outcomeAt : now;
-                if (!Number.isSafeInteger(outcomeAt) || outcomeAt < now) {
-                  clockAvailable = false;
+                const outcomeAt = Object.hasOwn(step, 'outcomeAt') ? step.outcomeAt : latest;
+                if (!observe(outcomeAt)) {
                   admitted.phase = 'unresolved';
                   state = 'clock-unavailable';
                 } else {
-                  now = outcomeAt;
-                  expireCompleted();
                   const evidence = outcomeEvidence(step, admitted, origin, request.operationId);
                   if (evidence.authenticated !== true) {
                     admitted.phase = 'unresolved';
@@ -228,13 +221,13 @@ export function replayRemoteCases(corpus) {
                   } else if (!matchesOutcome(evidence, admitted, origin, request.operationId)) {
                     admitted.phase = 'unresolved';
                     state = 'outcome-mismatch';
-                  } else if (!Number.isSafeInteger(now + retention)) {
+                  } else if (!Number.isSafeInteger(latest + retention)) {
                     admitted.phase = 'unresolved';
                     state = 'clock-unavailable';
                   } else {
                     admitted.signature = evidence.signature;
-                    admitted.completedAt = now;
-                    admitted.resultDeadline = now + retention;
+                    admitted.completedAt = latest;
+                    admitted.resultDeadline = latest + retention;
                     admitted.phase = 'completed';
                     if (step.lost === true) state = 'lost';
                     else { state = 'completed'; pageSignature = admitted.signature; }

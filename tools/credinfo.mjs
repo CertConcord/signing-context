@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {certifiedKey, parseCertificate} from './certkey.mjs';
+import {Malformed, certifiedKey} from './certkey.mjs';
+import {CERTIFICATE_POLICIES, QC_STATEMENTS, policyValues, qcStatementValues} from './extensions.mjs';
+import {compareName, isTooLong, rdnsOf} from './names.mjs';
 
 // The client selects the signing certificate from a CSC API 2.2.0 credentials/info response. The fields are
 // defined in the credentialInfo table of section 11.6, and section 11.7 returns them. The checks run in this
@@ -14,8 +16,15 @@ import {certifiedKey, parseCertificate} from './certkey.mjs';
 //   7. cert/status       OPTIONAL: absent leaves the status unknown; "valid" passes; the other values are refused.
 //   8. cert/serialNumber, an unsigned hex integer, compared by value with the serial number read as a DER INTEGER;
 //      a negative serial number matches no string. REQUIRED with certInfo true.
-//   9. SCAL         OPTIONAL: absent, or exactly the string "1" or "2" of the parameter table; a number is refused.
-//  10. multisign    absent, or an integer of 1 or more. CSC makes it REQUIRED; its absence is reported, not refused.
+//   9. cert/issuerDN, then cert/subjectDN, when present: a string that names.mjs reads and compares with the name of the first element.
+//  10. cert/qcStatements, then cert/policy, when present: an array of dotted OBJECT IDENTIFIERs, each of them in that extension of the
+//      first element, which is read only then. A value of the certificate that the array does not list is not refused.
+//  11. SCAL         OPTIONAL: absent, or exactly the string "1" or "2" of the parameter table; a number is refused.
+//  12. multisign    absent, or an integer of 1 or more. CSC makes it REQUIRED; its absence is reported, not refused.
+//  13. cert/issuerDN, then cert/subjectDN: REQUIRED with certInfo true. Their absence comes last, so that a response without them still
+//      gets the result of every other check.
+// A serial number, a name, or an identifier of step 10 with more characters than names.mjs allows gives a result of its own, before its grammar is read.
+// Names, statements and policies are always taken from the certificate; the response can only contradict it.
 // The result says linked for SCAL "2" and not-linked for "1" and for an absent SCAL, which CSC defaults to "1". Linked is
 // what the service says about its own activation data. The client cannot verify it, so it is no check of the service, and
 // it shows neither full SCAL2 (CSC Note 39) nor sole control. The value of multisign is an upper limit and is not used.
@@ -33,6 +42,37 @@ const integerValue = bytes => {
   const v = BigInt('0x' + bytes.toString('hex'));
   return bytes[0] & 0x80 ? v - (1n << BigInt(8 * bytes.length)) : v;
 };
+
+const NAMES = [['issuerDN', 'issuer', 'issuer-dn'], ['subjectDN', 'subject', 'subject-dn']];
+const LISTS = [['qcStatements', QC_STATEMENTS, qcStatementValues, 'qc-statements'], ['policy', CERTIFICATE_POLICIES, policyValues, 'policy']];
+const isIdentifier = s => /^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))+$/.test(s);
+
+// The members of cert that restate the certificate: the result that refuses, or what each of them shows.
+function restated(cert, der, certificate) {
+  const shows = {};
+  for (const [member, field, prefix] of NAMES) {
+    shows[member] = cert[member] === undefined ? 'absent' : compareName(cert[member], rdnsOf(der, certificate[field]));
+    if (['over-limit', 'malformed', 'mismatch', 'reversed'].includes(shows[member])) return {result: `${prefix}-${shows[member]}`};
+  }
+  for (const [member, id, values, prefix] of LISTS) {
+    const listed = cert[member];
+    shows[member] = listed === undefined ? 'absent' : 'in-certificate';
+    if (listed === undefined) continue;
+    if (!Array.isArray(listed) || !listed.every(x => typeof x === 'string')) return {result: `${prefix}-malformed`};
+    if (listed.some(isTooLong)) return {result: `${prefix}-over-limit`};
+    if (!listed.every(isIdentifier)) return {result: `${prefix}-malformed`};
+    const extension = certificate.others.find(x => x.id === id);
+    let present;
+    try {
+      present = extension === undefined ? [] : values(extension.value);
+    } catch (e) {
+      if (e instanceof Malformed) return {result: 'malformed-der'};
+      throw e;
+    }
+    if (!listed.every(x => present.includes(x))) return {result: `${prefix}-mismatch`};
+  }
+  return {shows};
+}
 
 export function selectCertificate(request, response, settings = {}) {
   const key = response?.key ?? {};              // a response that is JSON null has no key/status
@@ -57,17 +97,23 @@ export function selectCertificate(request, response, settings = {}) {
   if (cert.serialNumber === undefined) {
     if (request.certInfo === true) return {result: 'serial-number-missing'};
   } else {
+    if (typeof cert.serialNumber === 'string' && isTooLong(cert.serialNumber)) return {result: 'serial-number-over-limit'};
     const serial = hexInteger(cert.serialNumber);
     if (serial === null) return {result: 'serial-number-malformed'};
-    if (serial !== integerValue(parseCertificate(der).serialNumber)) return {result: 'serial-number-mismatch'};
+    if (serial !== integerValue(certified.cert.serialNumber)) return {result: 'serial-number-mismatch'};
   }
+  const {result: contradiction, shows} = restated(cert, der, certified.cert);
+  if (contradiction !== undefined) return {result: contradiction};
   const scal = Object.hasOwn(response, 'SCAL') ? response.SCAL : '1';
   if (scal !== '1' && scal !== '2') return {result: 'scal-invalid'};
   const multisign = Object.hasOwn(response, 'multisign');
   if (multisign && !(Number.isInteger(response.multisign) && response.multisign >= 1)) return {result: 'multisign-invalid'};
+  if (request.certInfo === true) {
+    for (const [member, , prefix] of NAMES) if (shows[member] === 'absent') return {result: `${prefix}-missing`};
+  }
   return {result: 'selected', algo: certified.algo, publicKey: certified.publicKey, purpose: certified.purpose,
     certificateStatus: cert.status ?? 'unknown', hashLink: scal === '2' ? 'linked' : 'not-linked',
-    multisign: multisign ? 'present' : 'absent'};
+    multisign: multisign ? 'present' : 'absent', ...shows};
 }
 
 const newResults = ['selected', 'key-status-invalid', 'key-disabled', 'no-certificate', 'certificates-not-requested',
@@ -92,7 +138,8 @@ export function replayCredentialInfoCases(doc, certKeyDoc) {
   for (const c of doc.cases) {
     assert(!ids.has(c.id) && c.actor === 'client', c.id);
     ids.add(c.id);
-    assert(newResults.includes(c.expect) || (passThrough.has(c.expect) && c.expect !== 'certified'), c.id);
+    // issuer-dn-missing is the result of the cases that reply-names-cases.json supersedes; that corpus tests it.
+    assert([...newResults, 'issuer-dn-missing'].includes(c.expect) || (passThrough.has(c.expect) && c.expect !== 'certified'), c.id);
     const response = structuredClone(c.response);
     if (response?.cert?.certificates) response.cert.certificates = response.cert.certificates.map(r => element(r, certKeyDoc));
     const got = selectCertificate(c.request, response);

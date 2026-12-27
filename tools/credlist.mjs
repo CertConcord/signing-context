@@ -20,11 +20,28 @@ import {checkSubmission, replayRecords} from './submission.mjs';
 //                      entries only the credentialID is read, so a fault in one of them does not stop the use of this credential.
 //   9. selection       selectCertificate on that entry; its result passes through.
 // selected also returns infoRequest and infoReply, the credentials/info request and reply that say the same, for the checks that
-// follow. infoReply holds a copy of the entry, so a later change of the list does not reach them.
+// follow. infoReply holds a copy of the members of the entry that the credentialInfo table defines, so a later change of the list does not reach
+// them, and an unknown member is left out. A member that has an array or an object in place of its text or number gets an empty one, which the
+// checks refuse or do not read like the other one. So the depth of what is copied has a limit that the service cannot change.
 // onlyValid changes no result. A reply with true says that the service returns only credentials that can sign; the client still
 // checks the key status here and the validity later.
 const isText = s => typeof s === 'string' && s.length > 0;
 const isBoolean = b => typeof b === 'boolean';
+// The shape of what is copied: null for a text, number or Boolean. CSC leaves the members of an authentication object open.
+const ANY = {}, texts = (...names) => Object.fromEntries(names.map(n => [n, null]));
+const ENTRY = {
+  ...texts('credentialID', 'description', 'signatureQualifier', 'SCAL', 'multisign', 'lang'),
+  key: {...texts('status', 'len', 'curve'), algo: [null]},
+  cert: {...texts('status', 'issuerDN', 'serialNumber', 'subjectDN', 'validFrom', 'validTo'), certificates: [null], qcStatements: [null], policy: [null]},
+  auth: {...texts('mode', 'expression'), objects: [ANY]}
+};
+function copyOf(value, shape) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return Array.isArray(shape) ? value.map(x => copyOf(x, shape[0])) : [];
+  if (shape === null || Array.isArray(shape)) return {};
+  const names = shape === ANY ? Object.keys(value) : Object.keys(shape).filter(k => Object.hasOwn(value, k));
+  return Object.fromEntries(names.map(k => [k, copyOf(value[k], shape[k] ?? null)]));
+}
 
 function isList(body) {
   if (!isObject(body)) return false;
@@ -50,7 +67,7 @@ export function readCredentialList(listRequest, reply, credentialID, settings = 
   if (entries.length > 1) return {result: 'credential-info-repeated'};
   const infoRequest = {credentialID};
   for (const k of ['certificates', 'certInfo', 'authInfo']) if (has(k)) infoRequest[k] = listRequest[k];
-  const infoReply = {status: 200, body: structuredClone(entries[0])};
+  const infoReply = {status: 200, body: copyOf(entries[0], ENTRY)};
   const got = selectCertificate(infoRequest, infoReply.body, settings);
   return got.result === 'selected' ? {...got, infoRequest, infoReply} : got;
 }
@@ -101,6 +118,7 @@ export function replayCredentialListCases(doc, infoDoc, authorizationDoc, submis
     const reply = {status: 200, body: {credentialIDs: [credentialID], credentialInfos: [body]}};
     const got = named(c.id, () => readCredentialList({credentialInfo: true, ...base.request}, reply, credentialID));
     assert.equal(got.result, own.expect, c.id);
+    if (c.expect !== undefined) assert.equal(got.result, c.expect, c.id);
     assert.deepEqual(got, own.expect === 'selected' ? selected({credentialID, ...base.request}, body) : selectCertificate(base.request, body), c.id);
   }
   const {build: record} = replayRecords({...submissionDoc, cases: []}, submissionDoc.records, resultDoc, serviceDoc, certKeyDoc);

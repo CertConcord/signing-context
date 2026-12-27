@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {isClockAction, trustedClock} from './origin.mjs';
 
 // Capability claims of draft section 3, evaluated from the fields a host actually exposes.
 const claims = ['raw-signing', 'ceremony-evidence', 'fixed-key-policy',
@@ -134,7 +135,9 @@ function runAmendedBoundary(vector, base) {
     return matches.length === 1 && matches[0].verified === true &&
       positiveUnsignedLong(matches[0].retention) ? matches[0].retention : null;
   }
-  let now = 0;
+  const clock = trustedClock(reading => {
+    for (const [k, r] of records) if (reading >= r.expiresAt) { records.delete(k); tombstones.add(k); }
+  });
   let invocations = 0;
   for (const step of vector.steps) {
     const request = {...baseRequest, ...structuredClone(step.requestPatch ?? {})};
@@ -143,7 +146,8 @@ function runAmendedBoundary(vector, base) {
       typeof request.credentialId === 'string' && request.credentialId.length > 0;
     const key = JSON.stringify([request.requester, request.credentialId, request.op]);
     let actual;
-    switch (step.action) {
+    if (isClockAction(step.action)) actual = clock.act(step);
+    else switch (step.action) {
       case 'sign':
         if (!scoped) actual = 'denied';
         else if (!validOperationId(request.op)) actual = 'invalid-op';
@@ -151,19 +155,22 @@ function runAmendedBoundary(vector, base) {
         else if (tombstones.has(key)) actual = 'op-spent';
         else {
           const record = records.get(key);
-          if (record) actual = record.kh === request.kh && record.tbs === request.tbs &&
-            sameOptionalArgs(record, request) ? 'completed' : 'op-collision';
-          else {
+          if (record) {
+            if (record.kh !== request.kh || record.tbs !== request.tbs || !sameOptionalArgs(record, request))
+              actual = 'op-collision';
+            else actual = clock.available ? 'completed' : 'clock-unavailable';
+          } else {
             const retention = selectedRetention(request);
             if (retention === null) actual = 'invalid-retention';
-            else if (!Number.isSafeInteger(now + retention)) actual = 'deadline-unrepresentable';
+            else if (!Number.isSafeInteger(clock.latest + retention)) actual = 'deadline-unrepresentable';
+            else if (!clock.available) actual = 'clock-unavailable';
             else {
               invocations++;
               const args = Object.hasOwn(request, 'args') ? {args: [...request.args]} : {};
               const sig = `sig:${request.kh}:${request.tbs}${Object.hasOwn(request, 'args')
                 ? `:args=${Buffer.from(request.args).toString('hex')}` : ''}`;
               records.set(key, {kh: request.kh, tbs: request.tbs, ...args, sig,
-                expiresAt: now + retention});
+                expiresAt: clock.latest + retention});
               actual = 'completed';
             }
           }
@@ -174,15 +181,8 @@ function runAmendedBoundary(vector, base) {
         if (!scoped || !validOperationId(request.op)) actual = 'unknown';
         else {
           const record = records.get(key);
-          actual = record ? `completed:${record.sig}` : 'unknown';
+          actual = record && clock.available ? `completed:${record.sig}` : 'unknown';
         }
-        break;
-      case 'advance':
-        assert(Number.isSafeInteger(step.now) && step.now >= now,
-          `${vector.id}: trusted time must advance monotonically`);
-        now = step.now;
-        for (const [k, r] of records) if (now >= r.expiresAt) { records.delete(k); tombstones.add(k); }
-        actual = 'time-advanced';
         break;
       default: throw new Error(`Unknown boundary action ${step.action}`);
     }

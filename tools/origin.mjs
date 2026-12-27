@@ -1,4 +1,30 @@
 import assert from 'node:assert/strict';
+import {validTime} from './remote.mjs';
+
+const clockActions = ['advance', 'clockUnavailable', 'clockRecovered'];
+export const isClockAction = action => clockActions.includes(action);
+
+// The clock of a model with its latest reading, also one taken while time is unavailable. A value that is no time, or a reading earlier than the
+// latest one, makes time unavailable, and only a recovery makes it available again. The caller erases, at each reading, every result that is due.
+export function trustedClock(eraseDue) {
+  const clock = {latest: 0, available: true};
+  clock.observe = (reading, recovery = false) => {
+    if (!validTime(reading) || reading < clock.latest) {
+      clock.available = false;
+      return;
+    }
+    clock.latest = reading;
+    eraseDue(reading);
+    if (recovery) clock.available = true;
+  };
+  clock.act = step => {
+    if (step.action === 'clockUnavailable') clock.available = false;
+    else clock.observe(step.now, step.action === 'clockRecovered');
+    if (!clock.available) return 'clock-unavailable';
+    return step.action === 'advance' ? 'time-advanced' : 'clock-recovered';
+  };
+  return clock;
+}
 
 const validChallenge = value => typeof value === 'string' &&
   /^(?:[0-9a-f]{2}){16,64}$/.test(value);
@@ -41,13 +67,13 @@ export function replayOriginCases(corpus) {
     const pageResponses = new Map();
     const browserRecords = new Map();
     const authenticatorRecords = new Map();
-    let now = 0;
     let invocations = 0;
-    function expireCompleted() {
+    // One clock for the browser and the authenticator. A reload and a reset change neither its latest reading nor its state.
+    const clock = trustedClock(reading => {
       for (const [op, held] of authenticatorRecords)
-        if (held.phase === 'completed' && now >= held.expiresAt)
+        if (held.phase === 'completed' && reading >= held.expiresAt)
           authenticatorRecords.set(op, {phase: 'spent'});
-    }
+    });
     for (const step of vector.steps) {
       const op = aliases.get(step.alias);
       const request = {...structuredClone(corpus.baseRequest),
@@ -55,12 +81,7 @@ export function replayOriginCases(corpus) {
       const callerOrigin = Object.hasOwn(step, 'callerOrigin') ?
         step.callerOrigin : corpus.baseOrigin;
       if ((step.action === 'sign' || step.action === 'status') &&
-          Object.hasOwn(step, 'clockNow')) {
-        assert(Number.isSafeInteger(step.clockNow) && step.clockNow >= now,
-          `${vector.id}: trusted time must advance monotonically`);
-        now = step.clockNow;
-        expireCompleted();
-      }
+          Object.hasOwn(step, 'clockNow')) clock.observe(step.clockNow);
       let state;
       let page = null;
       if (step.action === 'rpIssue') {
@@ -124,12 +145,8 @@ export function replayOriginCases(corpus) {
         state = bound?.phase === 'dispatched' &&
           authenticatorRecords.get(op)?.phase === 'unresolved' ?
           'result-unresolved' : 'event-rejected';
-      } else if (step.action === 'advance') {
-        assert(Number.isSafeInteger(step.now) && step.now >= now,
-          `${vector.id}: trusted time must advance monotonically`);
-        now = step.now;
-        expireCompleted();
-        state = 'time-advanced';
+      } else if (isClockAction(step.action)) {
+        state = clock.act(step);
       } else if (step.action === 'sign' || step.action === 'status') {
         const challenge = step.challengeAlias ? aliases.get(step.challengeAlias) :
           (step.challenge ?? op);
@@ -147,11 +164,14 @@ export function replayOriginCases(corpus) {
             if (!validChallenge(challenge) || challenge !== bound.firstChallenge)
               state = 'challenge-mismatch';
             else if (held) state = 'foreign-result';
-            else if (!Number.isSafeInteger(now + bound.retention)) {
+            else if (!Number.isSafeInteger(clock.latest + bound.retention)) {
+              // No recovery is earlier than the latest reading, so this is final also while time is unavailable.
               bound.phase = 'spent';
               authenticatorRecords.set(op, {phase: 'spent'});
               state = 'deadline-unrepresentable';
             }
+            // The reservation stays as it was, so the same request can come again after the recovery.
+            else if (!clock.available) state = 'clock-unavailable';
             else {
               // The durable dispatch marker precedes the only signing invocation.
               bound.phase = 'dispatched';
@@ -160,7 +180,7 @@ export function replayOriginCases(corpus) {
                 {phase: 'completed',
                   sig: `sig:${bound.keyHandle}:${bound.tbs}${Object.hasOwn(bound, 'args')
                     ? `:args=${Buffer.from(bound.args).toString('hex')}` : ''}`,
-                  expiresAt: now + bound.retention};
+                  expiresAt: clock.latest + bound.retention};
               authenticatorRecords.set(op, held);
             }
           }
@@ -171,6 +191,7 @@ export function replayOriginCases(corpus) {
             else if (bound.phase === 'reserved') state = 'unknown';
             else if (!held || held.phase === 'unresolved') state = 'unresolved';
             else if (held.phase === 'spent') state = step.action === 'sign' ? 'spent' : 'unknown';
+            else if (!clock.available) state = step.action === 'sign' ? 'clock-unavailable' : 'unknown';
             else if (step.lost === true) state = 'lost';
             else {
               bound.phase = 'completed';

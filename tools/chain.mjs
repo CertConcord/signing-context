@@ -4,7 +4,7 @@ import {walkCertificate} from './der.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {parameterSets, publicKey, verifyPure} from './mu.mjs';
 import {certificateValidity, checkValidity} from './validity.mjs';
-import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString,
+import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, NO_REV_AVAIL, SKI, authorityKeyIdValue, basicConstraintsValue, bit, bitString,
   certificateExtensions, keyUsageValue, kids, serialNumberFits, subjectKeyIdValue} from './extensions.mjs';
 
 // Structural consistency of the array that credentials/info returns in "chain" mode (CSC API 2.2.0 section 11.7),
@@ -37,7 +37,10 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, SKI, authorityKeyIdValue, basicConstr
 //         so are subjectAltName and extendedKeyUsage, because section 6.1.4 (o) asks only for the extensions that are
 //         relevant to path processing and this check does not use them;
 //         then basicConstraints with cA true, and keyCertSign when keyUsage is present (RFC 5280 sections 4.2.1.9 and
-//         4.2.1.3); both values are read first, and a malformed one gives chain-malformed at this step; then no bit of a
+//         4.2.1.3); both values are read first, and a malformed one gives chain-malformed at this step; then no noRevAvail, or the
+//         result is chain-revocation-extension-conflict: RFC 9608 section 3 does not allow it in the certificate of a CA and has the relying party
+//         consider such a certificate invalid. Its value is not read. That a self-signed last element, which can be the trust anchor, is
+//         refused too is a rule of this profile; then no bit of a
 //         present keyUsage that is forbidden for an ML-DSA key (RFC 9881 section 5) or an SLH-DSA key (RFC 9909
 //         section 6), or the result is chain-issuer-key-usage. Of the bits of which both ask for at least one,
 //         keyCertSign is there already;
@@ -191,6 +194,7 @@ export function checkChain(request, response, settings = {}) {
       }
       const bc = basicConstraints(issuer), ku = keyUsage(issuer);
       if (!bc.cA || (ku !== null && !bit(ku, 5))) return {result: 'chain-issuer-not-ca'};
+      if (issuer.ext.has(NO_REV_AVAIL)) return {result: 'chain-revocation-extension-conflict'};
       if (ku !== null && forbiddenBits.some(n => bit(ku, n))) return {result: 'chain-issuer-key-usage'};
       // Non-self-issued intermediates between the end entity and this issuer (RFC 5280 section 6.1.4 (l), (m)).
       const below = certs.slice(1, i + 1).filter(x => !selfIssued(x)).length;

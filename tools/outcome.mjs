@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {pushedUnread} from './pushed.mjs';
 import {checkRevocationRequest, readRevocationReply} from './revocation.mjs';
 import {isObject} from './serviceinfo.mjs';
-import {acceptPoll, acceptSignHash} from './signresult.mjs';
-import {checkSubmission, replayRecords, seal} from './submission.mjs';
+import {acceptPoll, acceptSignHash, attributeResults} from './signresult.mjs';
+import {checkSubmission, cmsOf, replayRecords, seal} from './submission.mjs';
 
 // The client reads what follows a submission against the record of that submission. acceptSignHash and acceptPoll take the held
 // state, the request and the responseID from the caller, so a response can be read against another signature than the one that was
@@ -13,7 +13,8 @@ import {checkSubmission, replayRecords, seal} from './submission.mjs';
 // reply is the HTTP status and the parsed JSON body, or null when no response arrived. sentAt is in whole seconds of the trusted clock.
 //   1. form         a nonempty array of objects with these methods in this order, else exchanges-malformed. This is judged for all of
 //                   them before anything else is read.
-//   2. submission   checkSubmission at the sentAt of the first exchange: submittable, else its step and result.
+//   2. submission   checkSubmission at the sentAt of the first exchange: submittable, else its step and result. A result of the attributes does not end the check
+//                   here: the replies are read all the same, and a signature that verifies gives that result with its exchange.
 //   3. response     acceptSignHash with the held state and the request of the record.
 //   4. each poll    sentAt is not before that of the exchange before it, else time-unavailable, which ends the check. Then clientData
 //                   of the request is absent or a string and the client-ID form has no userID (section 4 of the draft), else
@@ -32,13 +33,13 @@ const formed = list => Array.isArray(list) && list.length > 0 && [...list].every
 export function checkOutcome(record, exchanges) {
   if (!formed(exchanges)) return {result: 'exchanges-malformed'};
   const [{sentAt: now, reply}, ...polls] = exchanges, submission = checkSubmission(record, now);
-  if (submission.result !== 'submittable') return submission;
+  if (submission.result !== 'submittable' && !attributeResults.has(submission.result)) return submission;
   const {infoRequest, infoReply, document, settings, signRequest, clientIdLookup} = record;
-  const held = {request: infoRequest, response: infoReply.body, credentialID: infoRequest.credentialID, document, settings, now};
+  const held = {request: infoRequest, response: infoReply.body, credentialID: infoRequest.credentialID, document, settings, now, ...cmsOf(record)};
   let got = numbered(0, acceptSignHash(held, signRequest, reply)), before = now;
   if (got.result === 'response-pending') held.responseID = reply.body.responseID;
   for (const [i, x] of polls.entries()) {
-    if (got.result === 'accepted') break;
+    if (got.result === 'accepted' || attributeResults.has(got.result)) break;
     if (!Number.isSafeInteger(x.sentAt) || x.sentAt < before) return numbered(i + 1, {result: 'time-unavailable'});
     before = x.sentAt;
     got = numbered(i + 1, readPoll(held, signRequest, clientIdLookup, x));

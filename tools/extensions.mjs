@@ -129,29 +129,30 @@ export function authorityKeyIdValue(der, value) {
 // Not checked, beyond the rules of the walk: the attribute values of a directoryName, the value of an otherName, and the inside of
 // x400Address and ediPartyName. No name is compared with anything.
 const CONSTRUCTED_NAMES = new Set([0, 3, 4, 5]);
-function generalNames(der, node) {
+export function generalNames(der, node) {
   const p = kids(der, node);
   need(p.length >= 1, 'empty GeneralNames');
-  for (const n of p) {
-    const choice = n.tag & 0x1f;
-    need((n.tag & 0xc0) === 0x80 && choice <= 8, 'GeneralName');
-    need((n.tag & 0x20) === 0x20 === CONSTRUCTED_NAMES.has(choice), 'GeneralName form');
-    if (n.tag & 0x20) element(der, n);
-    if (choice === 0) {
-      const m = kids(der, n);
-      need(m.length === 2 && m[0].tag === 0x06 && m[1].tag === 0xa0, 'otherName');
-      dotted(body(der, m[0]));
-      need(kids(der, m[1]).length === 1, 'otherName value');
-    }
-    if (choice === 4) {
-      const m = kids(der, n);
-      need(m.length === 1, 'directoryName');
-      name(der, m[0]);
-    }
-    if (choice === 8) dotted(body(der, n));
-    if (choice === 1 || choice === 2 || choice === 6) need(body(der, n).every(x => x < 0x80), 'IA5String');
-  }
+  for (const n of p) generalName(der, n);
   return p.length;
+}
+function generalName(der, n) {
+  const choice = n.tag & 0x1f;
+  need((n.tag & 0xc0) === 0x80 && choice <= 8, 'GeneralName');
+  need((n.tag & 0x20) === 0x20 === CONSTRUCTED_NAMES.has(choice), 'GeneralName form');
+  if (n.tag & 0x20) element(der, n);
+  if (choice === 0) {
+    const m = kids(der, n);
+    need(m.length === 2 && m[0].tag === 0x06 && m[1].tag === 0xa0, 'otherName');
+    dotted(body(der, m[0]));
+    need(kids(der, m[1]).length === 1, 'otherName value');
+  }
+  if (choice === 4) {
+    const m = kids(der, n);
+    need(m.length === 1, 'directoryName');
+    name(der, m[0]);
+  }
+  if (choice === 8) dotted(body(der, n));
+  if (choice === 1 || choice === 2 || choice === 6) need(body(der, n).every(x => x < 0x80), 'IA5String');
 }
 
 // SubjectAltName ::= GeneralNames. Its names also have the rules that RFC 5280 section 4.2.1.6 states itself: a string name is not empty, a
@@ -173,6 +174,76 @@ export function generalNamesValue(der, value) {
     if (choice === 6) need(b.every(x => x > 0x20 && x !== 0x7f) && /^[A-Za-z][A-Za-z0-9+.-]*:./.test(b.toString('latin1')), 'uniformResourceIdentifier');
     if (choice === 7) need(b.length === 4 || b.length === 16, 'iPAddress');
   }
+}
+
+// noRevAvail (RFC 9608 section 2) says that the CA will publish no revocation information for the certificate. Its value is a DER NULL. Section 3
+// does not allow it beside CRL Distribution Points, Freshest CRL or an id-ad-ocsp accessMethod in Authority Information Access, nor in a
+// certificate with cA true, and has the relying party consider a certificate with one of these invalid. The first two count by their presence;
+// their values are not read. The value of Authority Information Access is read, and only beside noRevAvail:
+// AuthorityInfoAccessSyntax ::= SEQUENCE SIZE (1..MAX) OF AccessDescription; AccessDescription ::= SEQUENCE { accessMethod OBJECT IDENTIFIER,
+// accessLocation GeneralName } (RFC 5280 section 4.2.2.1).
+// Returns null without noRevAvail, and otherwise whether one of these three points to revocation information.
+export const NO_REV_AVAIL = '551d38';
+const CRL_DISTRIBUTION_POINTS = '551d1f', FRESHEST_CRL = '551d2e', AUTHORITY_INFO_ACCESS = '2b06010505070101', OCSP = '2b06010505073001';
+export function revocationPointers(der, extensions) {
+  const own = extensions.filter(x => x.id === NO_REV_AVAIL);
+  if (own.length === 0) return null;
+  for (const x of own) need(body(der, x.value).equals(Buffer.from([0x05, 0x00])), 'noRevAvail');
+  const methods = extensions.filter(x => x.id === AUTHORITY_INFO_ACCESS).flatMap(x => accessMethods(der, x.value));
+  return methods.includes(OCSP) || extensions.some(x => x.id === CRL_DISTRIBUTION_POINTS || x.id === FRESHEST_CRL);
+}
+function accessMethods(der, value) {
+  const list = kids(der, only(der, value, 0x30, 'authorityInfoAccess'));
+  need(list.length >= 1, 'empty authorityInfoAccess');
+  return list.map(d => {
+    need(d.tag === 0x30, 'AccessDescription');
+    const [method, location, ...rest] = kids(der, d);
+    need(method?.tag === 0x06 && location !== undefined && rest.length === 0, 'AccessDescription');
+    dotted(body(der, method));
+    generalName(der, location);
+    return body(der, method).toString('hex');
+  });
+}
+
+// QCStatements ::= SEQUENCE OF QCStatement; QCStatement ::= SEQUENCE { statementId OBJECT IDENTIFIER, statementInfo ANY OPTIONAL } (RFC 3739
+// section 3.2.6). The values are each statementId and, for QcType (EN 319 412-5), each OBJECT IDENTIFIER of its information, which is a
+// SEQUENCE of them. Other information is not read. Each of these functions takes the value of the extension alone.
+export const QC_STATEMENTS = '2b06010505070103', CERTIFICATE_POLICIES = '551d20';
+const QC_TYPE = '0.4.0.1862.1.6';
+const listOf = der => kids(der, only(der, {start: 0, end: der.length}, 0x30, 'SEQUENCE'));
+const identifier = (der, n) => {need(n?.tag === 0x06, 'OBJECT IDENTIFIER'); return dotted(body(der, n));};
+export function qcStatementValues(der) {
+  return listOf(der).flatMap(s => {
+    const m = s.tag === 0x30 ? kids(der, s) : [];
+    need(m.length <= 2, 'QCStatement');
+    const id = identifier(der, m[0]);
+    if (id !== QC_TYPE) return [id];
+    need(m[1]?.tag === 0x30, 'QcType');
+    return [id, ...kids(der, m[1]).map(n => identifier(der, n))];
+  });
+}
+
+// certificatePolicies ::= SEQUENCE SIZE (1..MAX) OF PolicyInformation; PolicyInformation ::= SEQUENCE { policyIdentifier OBJECT IDENTIFIER,
+// policyQualifiers SEQUENCE SIZE (1..MAX) OF PolicyQualifierInfo OPTIONAL } (RFC 5280 section 4.2.1.4). The qualifiers are not read.
+export function policyValues(der) {
+  const list = listOf(der);
+  need(list.length >= 1, 'empty certificatePolicies');
+  return list.map(p => {
+    const m = p.tag === 0x30 ? kids(der, p) : [];
+    need(m.length === 1 || m.length === 2 && m[1].tag === 0x30, 'PolicyInformation');
+    return identifier(der, m[0]);
+  });
+}
+
+// PrivateKeyUsagePeriod ::= SEQUENCE { notBefore [0] GeneralizedTime OPTIONAL, notAfter [1] GeneralizedTime OPTIONAL }, both with implicit tags and
+// at least one of them present (RFC 5280 Appendix A). Returns the text of each, or null for an absent one. The caller reads the times.
+export const PRIVATE_KEY_USAGE_PERIOD = '551d10';
+export function privateKeyPeriodValue(der, value) {
+  const members = kids(der, only(der, value, 0x30, 'privateKeyUsagePeriod'));
+  need(members.length >= 1, 'empty privateKeyUsagePeriod');
+  const [notBefore, notAfter] = [0x80, 0x81].map(tag => members[0]?.tag === tag ? body(der, members.shift()).toString('latin1') : null);
+  need(members.length === 0, 'privateKeyUsagePeriod member');
+  return {notBefore, notAfter};
 }
 
 // Whether the value of a serial number, given as the content of its INTEGER, has at most 20 octets (RFC 5280 section 4.1.2.2). The 00 in

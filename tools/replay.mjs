@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {canonicalBytes, selectedKeyEvidencePermits, supportedSigningTuple} from './algorithm.mjs';
+import {validTime} from './remote.mjs';
 
 const boundFields = [
   'service', 'audience', 'credentialID', 'authorizationRef', 'inputKind',
@@ -26,6 +27,9 @@ const sameHashes = (left, right) => Array.isArray(left) && Array.isArray(right) 
     const b = canonicalBytes(right[i]);
     return a !== null && b !== null && a.equals(b);
   });
+// One value for a delivered outcome: its result and its signature octets.
+const outcomeDigest = step => createHash('sha256')
+  .update(JSON.stringify([step.result, step.signatureBytesHex ?? null])).digest('hex');
 // SAD values issued for one authorization event, including renewals, identify that same event.
 const sameBoundFields = (left, right, eventOf = ref => ref) => boundFields.every(
   field => field === 'hashes' ? sameHashes(left.hashes, right.hashes)
@@ -86,18 +90,50 @@ function runCase(corpus, vector) {
   const capability = {...corpus.baseCapability, ...vector.capabilityPatch};
   let durable = {record: null, grantUse: [], revoked: false,
     issuedSads: [authorization.authorizationRef], currentSad: authorization.authorizationRef,
-    authorizationExpiresAt: authorization.expiresAt};
-  let now = 1;
-  // Trusted state time in seconds, separate from the abstract step clock above.
-  let stateTime = Object.hasOwn(vector, 'stateTime') ? vector.stateTime : corpus.baseStateTime;
+    authorizationExpiresAt: authorization.expiresAt,
+    // The latest reading observed of the abstract step clock, in any state of that clock, and of state time in seconds, a clock of its own.
+    latestTime: 1, latestStateTime: null};
+  let clockAvailable = true;
+  let stateTimeKnown = false;
   const algorithmPolicyConfig = {...copy(corpus.baseAlgorithmPolicy),
     ...copy(vector.algorithmPolicyPatch ?? {})};
-  const algorithmPolicy = () => ({...algorithmPolicyConfig, stateTime});
+  const algorithmPolicy = () => ({...algorithmPolicyConfig,
+    stateTime: stateTimeKnown ? durable.latestStateTime : null});
   let invocations = 0;
   const eventOf = ref => durable.issuedSads.includes(ref) ? authorization.eventId : null;
   const bound = (left, right) => sameBoundFields(left, right, eventOf);
   const linked = linkedDigests(authorization);
   const authorizationView = () => ({...authorization, hashes: linked});
+
+  // Takes one reading and says whether time is available with it. A value that is no time, or a reading earlier than the latest one, makes time
+  // unavailable. A later reading counts in any state and erases the result whose deadline it has passed; only a recovery makes time available again.
+  function observe(reading, recovery = false) {
+    if (!validTime(reading) || reading < durable.latestTime) {
+      clockAvailable = false;
+      return false;
+    }
+    durable.latestTime = reading;
+    const {record} = durable;
+    if (record?.status === 'completed' && durable.latestTime > record.resultAvailableUntil) {
+      record.status = 'expired';
+      record.result = null;
+      record.signatureBytesHex = null;
+      record.resultAvailableUntil = null;
+    }
+    if (recovery) clockAvailable = true;
+    return clockAvailable;
+  }
+  // State time decides only whether a new RSA operation may start, so a valid reading makes it known again without a recovery.
+  function observeStateTime(reading) {
+    stateTimeKnown = validTime(reading) && (durable.latestStateTime === null || reading >= durable.latestStateTime);
+    if (stateTimeKnown) durable.latestStateTime = reading;
+    return stateTimeKnown;
+  }
+  observeStateTime(Object.hasOwn(vector, 'stateTime') ? vector.stateTime : corpus.baseStateTime);
+  const expired = () => durable.latestTime > durable.authorizationExpiresAt;
+  // A completed result is not disclosed while time is unavailable.
+  const withheld = record => record.status === 'completed' && !clockAvailable;
+  const disclosedStatus = record => withheld(record) ? 'unknown' : statusOf(record);
 
   function callerFor(step) {
     return {...baseCaller, ...copy(step.callerPatch ?? {})};
@@ -140,7 +176,8 @@ function runCase(corpus, vector) {
     const prior = durable.record;
     if (prior && sameScope(prior.caller, caller) &&
         prior.request.clientData === candidate.clientData) {
-      return bound(prior.request, candidate) ? statusOf(prior) : 'collision';
+      if (!bound(prior.request, candidate)) return 'collision';
+      return withheld(prior) ? 'clock-unavailable' : statusOf(prior);
     }
     if (!supportedSigningTuple(candidate, algorithmPolicy())) return 'unsupported';
     if (!serviceSupports(candidate)) return 'unsupported';
@@ -173,7 +210,7 @@ function runCase(corpus, vector) {
         if (!authorization.locations.includes(candidate.service)) return 'unauthorized';
       }
     }
-    if (durable.revoked || now > durable.authorizationExpiresAt) return 'unauthorized';
+    if (durable.revoked || expired()) return 'unauthorized';
     if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== durable.currentSad ||
         !isDeepStrictEqual(resolvedSelection, corpus.baseAuthorizationSelection)) return 'unauthorized';
     if (!selectedKeyEvidencePermits(candidate, selectedKeyEvidence, resolvedSelection))
@@ -182,6 +219,7 @@ function runCase(corpus, vector) {
     if (durable.grantUse.some(use => sameScope(use.caller, caller) &&
         use.eventId === eventId)) return 'grant-spent';
     if (prior) return 'capacity-unavailable';
+    if (!clockAvailable) return 'clock-unavailable';
     durable.grantUse.push({caller: copy(caller), eventId});
     durable.record = {request: copy(candidate), caller: copy(caller),
       selection: copy(resolvedSelection),
@@ -205,7 +243,7 @@ function runCase(corpus, vector) {
         !validClientId(step.requestID)) return unavailable;
     const record = durable.record;
     if (!record || !sameScope(caller, record.caller) ||
-        step.requestID !== record.request.clientData || record.status === 'expired')
+        step.requestID !== record.request.clientData || record.status === 'expired' || withheld(record))
       return unavailable;
     if (record.status === 'completed') {
       assert.match(record.signatureBytesHex, /^(?:[a-f0-9]{2})+$/);
@@ -229,7 +267,7 @@ function runCase(corpus, vector) {
       case 'dispatch':
         if (!record || record.status !== 'reserved') return 'invalid-transition';
         if (durable.revoked) return (record.status = 'authorization-revoked');
-        if (now > durable.authorizationExpiresAt) return (record.status = 'authorization-expired');
+        if (expired()) return (record.status = 'authorization-expired');
         if (!supportedSigningTuple(record.request, algorithmPolicy())) return (record.status = 'service-unavailable');
         if (!serviceSupports(record.request)) return (record.status = 'service-unavailable');
         if (credentialStatus !== 'enabled') return (record.status = 'key-unavailable');
@@ -243,10 +281,12 @@ function runCase(corpus, vector) {
           if (!selectedKeyEvidencePermits(effective, selectedKeyEvidence, selected))
             return (record.status = 'key-incompatible');
         }
+        // Every other stop is judged first, so that it stays final. While time is unavailable the reservation is kept.
+        if (!clockAvailable) return 'clock-unavailable';
         record.status = 'unresolved';
         invocations++;
         return 'unresolved';
-      case 'complete':
+      case 'complete': {
         if (!record) return 'invalid-transition';
         if (record.status !== 'unresolved' && record.status !== 'completed') return 'invalid-transition';
         if (step.authenticated !== true) return 'unauthenticated-result';
@@ -263,12 +303,22 @@ function runCase(corpus, vector) {
         if (wireFixture && !Object.hasOwn(step, 'signatureBytesHex')) return 'outcome-mismatch';
         if (record.status === 'completed') return record.result === step.result &&
           record.signatureBytesHex === (step.signatureBytesHex ?? null)
-          ? statusOf(record) : 'immutable-result';
+          ? disclosedStatus(record) : 'immutable-result';
+        // The first delivery that passes the checks above fixes the result, also when it cannot complete the operation yet. The same outcome can be
+        // delivered again after a recovery. Retention starts at the reading of the completion.
+        const delivered = outcomeDigest(step);
+        record.outcomeDigest ??= delivered;
+        if (record.outcomeDigest !== delivered) return 'immutable-result';
+        if (!clockAvailable) return 'clock-unavailable';
+        const availableUntil = durable.latestTime + record.effectiveValidityPeriod;
+        if (!Number.isSafeInteger(availableUntil)) return 'deadline-unrepresentable';
         record.result = step.result;
         record.signatureBytesHex = step.signatureBytesHex ?? null;
         record.status = 'completed';
-        record.resultAvailableUntil = now + record.effectiveValidityPeriod;
+        record.resultAvailableUntil = availableUntil;
+        record.outcomeDigest = null;
         return 'completed';
+      }
       case 'lookup': {
         const caller = callerFor(step);
         if (caller.authenticated !== true) return 'access-denied';
@@ -276,7 +326,7 @@ function runCase(corpus, vector) {
         if (!record) return 'unknown';
         if (!sameScope(caller, record.caller)) return 'unknown';
         if ((step.clientData ?? request.clientData) !== record.request.clientData) return 'unknown';
-        return statusOf(record);
+        return disclosedStatus(record);
       }
       case 'poll': return profileClientPoll(step);
       case 'responseID': return record ? record.responseID : null;
@@ -308,7 +358,7 @@ function runCase(corpus, vector) {
         const caller = callerFor(step);
         if (caller.authenticated !== true) return 'access-denied';
         if (caller.tokenScope !== 'service' || !record || !sameScope(caller, record.caller)) return 'unknown';
-        return statusOf(record);
+        return disclosedStatus(record);
       }
       case 'restart':
         durable = copy(durable);
@@ -317,11 +367,11 @@ function runCase(corpus, vector) {
       // CSC credentials/extendTransaction: a new SAD for the same event, never a new slot or digest.
       case 'renew': {
         const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : durable.currentSad;
-        if (presented !== durable.currentSad || durable.revoked || now > durable.authorizationExpiresAt ||
+        if (!clockAvailable || presented !== durable.currentSad || durable.revoked || expired() ||
             (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, linked)) ||
             typeof step.newRef !== 'string' || durable.issuedSads.includes(step.newRef)) return 'renewal-declined';
         if (Object.hasOwn(step, 'expiresAt')) {
-          if (!Number.isSafeInteger(step.expiresAt) || step.expiresAt <= now) return 'renewal-declined';
+          if (!Number.isSafeInteger(step.expiresAt) || step.expiresAt <= durable.latestTime) return 'renewal-declined';
           durable.authorizationExpiresAt = step.expiresAt;
         }
         durable.issuedSads.push(step.newRef);
@@ -329,17 +379,14 @@ function runCase(corpus, vector) {
         return 'renewed';
       }
       case 'setStateTime':
-        stateTime = step.stateTime;
-        return 'state-time-set';
+        return observeStateTime(step.stateTime) ? 'state-time-set' : 'state-time-unknown';
       case 'advance':
-        now = step.now;
-        if (record?.status === 'completed' && now > record.resultAvailableUntil) {
-          record.status = 'expired';
-          record.result = null;
-          record.signatureBytesHex = null;
-          record.resultAvailableUntil = null;
-        }
-        return 'time-advanced';
+        return observe(step.now) ? 'time-advanced' : 'clock-unavailable';
+      case 'clockUnavailable':
+        clockAvailable = false;
+        return 'clock-unavailable';
+      case 'clockRecovered':
+        return observe(step.now, true) ? 'clock-recovered' : 'clock-unavailable';
       default: throw new Error(`Unknown action ${step.action}`);
     }
   }

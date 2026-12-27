@@ -3,7 +3,7 @@ import {parameterSets} from './mu.mjs';
 import {pqClaim} from './pqclaim.mjs';
 import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME, authorityKeyIdValue,
   basicConstraintsValue, bitString, certificateExtensions, generalNamesValue, keyUsageValue,
-  serialNumberFits, subjectKeyIdValue} from './extensions.mjs';
+  revocationPointers, serialNumberFits, subjectKeyIdValue} from './extensions.mjs';
 
 // The certified identifier and public key of the selected key, read from its certificate under RFC 9881
 // sections 2, 4 and 5 and RFC 5280 sections 4.2.1.3 and 4.2.1.12. The whole certificate is walked, and
@@ -13,7 +13,7 @@ import {AKI, BASIC_CONSTRAINTS, EXT_KEY_USAGE, KEY_USAGE, SKI, SUBJECT_ALT_NAME,
 // extendedKeyUsage values, and the values of basicConstraints, authorityKeyIdentifier, subjectKeyIdentifier
 // and subjectAltName), repeated-key-usage, repeated-extended-key-usage, repeated-extension, the
 // SPKI results, the keyUsage results, certificate-role-invalid, signature-algorithm-mismatch,
-// signature-algorithm-not-allowed, certificate-name-invalid, unsupported-critical-extension, then eku-not-document-signing.
+// signature-algorithm-not-allowed, certificate-name-invalid, revocation-extension-conflict, unsupported-critical-extension, then eku-not-document-signing.
 // RFC 5280 section 4.2 refuses a critical extension that is not recognized or cannot be processed. Recognized here:
 // keyUsage and extendedKeyUsage (processed), basicConstraints (read for the role rule below), the key
 // identifiers (read), and subjectAltName (its GeneralNames are read but not compared: this component binds no
@@ -86,13 +86,14 @@ export function parseCertificate(der) {
   need(sigOid?.tag === 0x06 && sigParams.length <= 1, 'signature algorithm');
   const keyUsages = [], extendedKeyUsages = [], others = [];
   let basicConstraints = null;
-  for (const {id, critical, value} of certificateExtensions(der, t)) {
+  const extensions = certificateExtensions(der, t);
+  for (const {id, critical, value} of extensions) {
     if (id === EXT_KEY_USAGE) extendedKeyUsages.push(purposes(der, value));
     else if (id === KEY_USAGE) keyUsages.push(keyUsageValue(der, value));
     else {
       if (id === BASIC_CONSTRAINTS) basicConstraints = basicConstraintsValue(der, value);
       else if (id in readers) readers[id](der, value);
-      others.push({id, critical});
+      others.push({id, critical, value: der.subarray(value.start, value.end)});
     }
   }
   return {
@@ -104,12 +105,15 @@ export function parseCertificate(der) {
     signatureAlgorithm: der.subarray(sigOid.start, sigOid.end).toString('hex'),
     signatureParametersPresent: sigParams.length === 1,
     signatureFieldsEqual: der.subarray(t[i + 1].off, t[i + 1].end).equals(der.subarray(sigAlg.off, sigAlg.end)),
+    issuer: t[i + 2],
+    subject: t[i + 4],
     issuerEmpty: t[i + 2].start === t[i + 2].end,
     subjectEmpty: t[i + 4].start === t[i + 4].end,
     signatureBits: bitString(der, sigValue),
     keyUsages,
     extendedKeyUsages,
     basicConstraints,
+    revocationPointers: revocationPointers(der, extensions),
     others
   };
 }
@@ -179,6 +183,8 @@ export function certifiedKey(der, settings = {}) {
   const signsCrls = cert.keyUsages.length === 1 && bitSet(cert.keyUsages[0], 6);
   const namedByExtension = cert.others.some(x => x.critical && x.id === SUBJECT_ALT_NAME);
   if (cert.subjectEmpty && (role?.cA || signsCrls || !namedByExtension)) return {result: 'certificate-name-invalid'};
+  // RFC 9608 section 3. noRevAvail without a conflict changes nothing here: revocation is not checked, and a critical one is still refused below.
+  if (cert.revocationPointers !== null && (cert.revocationPointers || role?.cA)) return {result: 'revocation-extension-conflict'};
   if (cert.others.some(x => x.critical && !(x.id in readers))) return {result: 'unsupported-critical-extension'};
   let purpose = 'unrestricted';
   if (cert.extendedKeyUsages.length === 1) {

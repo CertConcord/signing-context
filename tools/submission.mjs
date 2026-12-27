@@ -10,7 +10,7 @@ import {renewalMethod, runAuthorization} from './renewal.mjs';
 import {isRevocation} from './revocation.mjs';
 import {checkServerSupport} from './serversupport.mjs';
 import {isObject} from './serviceinfo.mjs';
-import {checkSignRequest} from './signresult.mjs';
+import {attributeResults, checkSignRequest} from './signresult.mjs';
 import {checkTokenRequest} from './tokenrequest.mjs';
 import {checkValidity} from './validity.mjs';
 
@@ -39,7 +39,8 @@ import {checkValidity} from './validity.mjs';
 //   credential-info        readCredentialInfo: selected
 //   validity               checkValidity: valid
 //   service-info           readServiceInfo: supported
-//   sign-request           checkSignRequest: ready
+//   sign-request           checkSignRequest: ready, with the member cms of the record when it has one. A result of its steps on the attributes is reported only when every
+//                          later step passes, so it hides none of their results
 //   pushed-request         pushed: checkPushedRequest: requestable, then checkServerSupport with the info body: supported
 //   pushed-reply           pushed: readPushedReply: request-pushed
 //   authorization-request  checkAuthorizationRequest or checkOAuthAuthorizationRequest: requestable; each refuses the auth/mode of the other.
@@ -75,6 +76,7 @@ import {checkValidity} from './validity.mjs';
 const base64 = s => typeof s === 'string' && Buffer.from(s, 'base64').toString('base64') === s;
 const optional = (o, name, valid) => !Object.hasOwn(o, name) || valid(o[name]);
 const isBoolean = x => typeof x === 'boolean';
+export const cmsOf = record => Object.hasOwn(record, 'cms') ? {cms: record.cms} : {};
 const isObjectList = x => Array.isArray(x) && [...x].every(isObject);
 
 // The first exchange is the credentials/authorize request. After it come credentials/authorizeCheck requests, then renewals.
@@ -119,7 +121,7 @@ export function checkSubmission(record, now) {
     ['credential-info', 'selected', () => readCredentialInfo(infoRequest, infoReply, settings)],
     ['validity', 'valid', () => checkValidity(infoRequest, infoReply.body, now, settings)],
     ['service-info', 'supported', () => readServiceInfo(serviceReply, signRequest)],
-    ['sign-request', 'ready', () => checkSignRequest({request: infoRequest, response: infoReply.body, credentialID: infoRequest.credentialID, document, settings, clientIdLookup, now}, signRequest)]
+    ['sign-request', 'ready', () => checkSignRequest({request: infoRequest, response: infoReply.body, credentialID: infoRequest.credentialID, document, settings, clientIdLookup, now, ...cmsOf(record)}, signRequest)]
   ];
   // What the client asked for. Read only after the step on the request that has it.
   const asked = () => usesPush ? authorizationParameters(pushed.parameters) : oauth2code.parameters;
@@ -152,19 +154,21 @@ export function checkSubmission(record, now) {
     ['authorization-use', 'usable', () => unused(checkAuthorizationUse({request: explicit.request, expiresAt}, signRequest, now), record, now)],
     ['signing-authorization', 'carried', () => ({result: carriedAuthorization(record, explicit.exchanges[granted].reply.body.SAD, true)})]
   ];
+  let last = {result: 'submittable'};
   for (const [step, pass, run] of [...common, ...path]) {
     const got = run();
-    if (got.result !== pass) return {step, result: got.result};
+    if (attributeResults.has(got.result)) last = {step, result: got.result};
+    else if (got.result !== pass) return {step, result: got.result};
     expiresAt = got.expiresAt;
   }
-  return {result: 'submittable'};
+  return last;
 }
 
 // The existing functions on the same inputs, written out for the replay: every step before the one that is named passes, and that
 // one gives the result that is returned. The last step has no function of its own outside this module.
-function alone(record, now) {
+export function alone(record, now) {
   const {infoRequest: q, infoReply, signRequest: s, explicit: e, oauth2code: o} = record, body = infoReply?.body;
-  const held = {request: q, response: body, credentialID: q?.credentialID, document: record.document, settings: record.settings, clientIdLookup: record.clientIdLookup, now};
+  const held = {request: q, response: body, credentialID: q?.credentialID, document: record.document, settings: record.settings, clientIdLookup: record.clientIdLookup, now, ...cmsOf(record)};
   const p = o?.pushed, sent = () => p ? authorizationParameters(p.parameters) : o.parameters;
   // Two functions in one step: the second runs after the first has passed.
   const both = (got, parameters) => got.result !== 'requestable' ? got : {result: checkServerSupport(record.serviceReply.body, parameters, o.server).result.replace(/^supported$/, 'requestable')};
@@ -184,7 +188,7 @@ function alone(record, now) {
   ]);
 }
 
-const recordNames = ['infoRequest', 'infoReply', 'serviceReply', 'document', 'signRequest', 'settings', 'clientIdLookup', 'earlier', 'revocation', 'explicit', 'oauth2code'];
+const recordNames = ['infoRequest', 'infoReply', 'serviceReply', 'document', 'cms', 'signRequest', 'settings', 'clientIdLookup', 'earlier', 'revocation', 'explicit', 'oauth2code'];
 const tokenNames = ['grant_type', 'client_id', 'code', 'redirect_uri', 'code_verifier', 'authorization_details', 'refresh_token', 'scope', 'code_challenge', 'code_challenge_method'];
 const bodyNames = ['access_token', 'token_type', 'expires_in', 'scope', 'credentialID', 'authorization_details'];
 // Makes values that no check reads throw: bearer and the SAD of the signing request unless the case reaches the last step, a SAD beside a 202, a
