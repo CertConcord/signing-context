@@ -152,6 +152,13 @@ function issuerKey(c, importKey) {
 }
 const selfIssued = c => c.issuer.equals(c.subject);
 
+// What signingcertchain.mjs reads of an element of a consistent chain. parseCertificate of certkey.mjs refuses a serial number of more than 20 octets, which a
+// self-signed last element can have here.
+export function issuedAs(der) {
+  const c = parse(der);
+  return {der, issuer: c.issuer, serialNumber: c.serial, selfIssued: selfIssued(c)};
+}
+
 // The signature algorithm of c under the key of issuer: another issuer key than ML-DSA or pure SLH-DSA is unsupported.
 function signedBy(c, issuer, importKey) {
   if (!c.tbsSigAlg.equals(c.sigAlg)) return 'chain-algorithm-mismatch';

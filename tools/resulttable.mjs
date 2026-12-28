@@ -18,16 +18,17 @@ const rows = [
   ['Algorithm protection', 'algorithmprotection', 'checkCopy', ['algorithm-protection-consistent']],
   ['Returned signature', 'signresult', 'readSignatures', ['accepted']],
   ['SignerInfo', 'signerinfo', 'checkSignerInfo', ['signer-info-consistent']],
+  ['SignedData', 'signeddata', 'checkSignedData', ['signed-data-consistent']],
   ['Key binding', 'privkey', 'bindPrivateKey', ['bound']],
   ['Post-quantum statement', 'pqclaim', 'pqClaim', ['claim-allowed']],
   ['Challenge request', 'challenge', 'checkChallengeRequest', ['requestable']],
   ['Challenge reply', 'challenge', 'readChallenge', ['challenge-sent', 'challenge-received']]
 ];
 // A call whose results the table names as a whole, and a call whose results it lists.
-const named = {checkValidity: 'a result of the validity', checkCmsInput: 'a result of the CMS input', checkAlgorithmProtection: 'a result of the algorithm protection', checkSigningCertificate: 'a result of the signing certificate', certifiedKey: 'a result of the certified key', selectCertificate: 'a result of the selection', checkChallengeRequest: 'a result of the challenge request'};
+const named = {checkSignerInfo: 'a result of the SignerInfo', checkValidity: 'a result of the validity', checkCmsInput: 'a result of the CMS input', checkAlgorithmProtection: 'a result of the algorithm protection', checkSigningCertificate: 'a result of the signing certificate', certifiedKey: 'a result of the certified key', selectCertificate: 'a result of the selection', checkChallengeRequest: 'a result of the challenge request'};
 const listed = {noBody: 'discovery', restated: 'credinfo', signedBy: 'chain'};
 // The expressions that return the result of such a call, and those that return no result.
-const passed = new Set(['certified.result', 'selected.result', 'validity.result', 'input', 'checked', 'protection', 'unread', 'contradiction', 'alg']), none = new Set(['{shows}', 'null']);
+const passed = new Set(['certified.result', 'selected.result', 'validity.result', 'input', 'signer', 'checked', 'protection', 'unread', 'contradiction', 'alg']), none = new Set(['{shows}', 'null']);
 
 function bodyOf(source, name) {
   const lines = source.split('\n'), first = lines.findIndex(l => new RegExp(`^(?:export )?function ${name}\\(`).test(l));

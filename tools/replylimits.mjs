@@ -24,7 +24,7 @@ const oid = dotted => {
 const nameOf = rdns => element(0x30, Buffer.concat(rdns.map(rdn => element(0x31, Buffer.concat(rdn.flatMap(([type, tag, hex, n]) =>
   Array(n).fill(element(0x30, Buffer.concat([oid(type), element(tag, Buffer.from(whole(hex), 'hex'))]))) ).sort(Buffer.compare))))));
 // The certificate with other names. Its signature is not valid, and nothing here checks it.
-function withNames(der, issuer, subject) {
+export function withNames(der, issuer, subject) {
   const [tbs, ...rest] = members(der, tlv(der, 0, der.length)), raw = x => der.subarray(x.off, x.end), fields = members(der, tbs).map(raw);
   [fields[3], fields[5]] = [nameOf(issuer), nameOf(subject)];
   return element(0x30, Buffer.concat([element(0x30, Buffer.concat(fields)), ...rest.map(raw)]));

@@ -5,8 +5,9 @@ const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 
 // One DER TLV at off within [off, end): low tag numbers only, no tag 0 in either form, definite minimal lengths, no overrun.
 // X.680 section 8.4 reserves universal tag 0 for the encoding rules, so no type has it, and BER uses it only to end an indefinite
-// length (X.690 section 8.1.5), which DER does not have (section 10.1).
-export function tlv(buf, off, end) {
+// length (X.690 section 8.1.5), which DER does not have (section 10.1). A length has at most two octets after the first one, unless the caller
+// allows more.
+export function tlv(buf, off, end, octets = 2) {
   need(off + 2 <= end, 'truncated');
   const tag = buf[off];
   need((tag & 0x1f) !== 0x1f, 'high tag number');
@@ -15,9 +16,9 @@ export function tlv(buf, off, end) {
   let hdr = 2;
   if (len & 0x80) {
     const n = len & 0x7f;
-    need(n >= 1 && n <= 2 && off + 2 + n <= end, 'length form');
-    len = n === 1 ? buf[off + 2] : buf[off + 2] << 8 | buf[off + 3];
-    need(len >= (n === 1 ? 0x80 : 0x100), 'non-minimal length');
+    need(n >= 1 && n <= octets && off + 2 + n <= end, 'length form');
+    len = buf.readUIntBE(off + 2, n);
+    need(len >= (n === 1 ? 0x80 : 0x100 ** (n - 1)), 'non-minimal length');
     hdr += n;
   }
   need(off + hdr + len <= end, 'overrun');
@@ -136,15 +137,29 @@ export function walkCertificate(der) {
 export function dotted(bytes) {
   need(bytes.length >= 1 && (bytes.at(-1) & 0x80) === 0, 'object identifier');
   const arcs = [];
-  let v = 0n, first = true;
-  for (let k = 0; k < bytes.length; k++) {
-    if (v === 0n) need(bytes[k] !== 0x80, 'object identifier');
-    v = v << 7n | BigInt(bytes[k] & 0x7f);
-    if (bytes[k] & 0x80) continue;
-    if (first) arcs.push(v < 80n ? v / 40n : 2n, v < 80n ? v % 40n : v - 80n);
-    else arcs.push(v);
-    first = false;
-    v = 0n;
+  for (let start = 0, end; start < bytes.length; start = end) {
+    need(bytes[start] !== 0x80, 'object identifier');
+    for (end = start + 1; bytes[end - 1] & 0x80;) end++;
+    const v = base128(bytes.subarray(start, end));
+    if (start > 0) arcs.push(v);
+    else arcs.push(v < 80n ? v / 40n : 2n, v < 80n ? v % 40n : v - 80n);
   }
   return arcs.join('.');
+}
+// The number whose digits are the low seven bits of each octet. The bits are put together in octets first, because adding the digits to a BigInt one after
+// the other copies the whole number each time. Up to seven digits have 49 bits and fit a Number.
+function base128(digits) {
+  if (digits.length < 8) return BigInt(digits.reduce((n, x) => n * 128 + (x & 0x7f), 0));
+  const out = Buffer.alloc(Math.ceil(digits.length * 7 / 8));
+  let bits = 0, held = 0, at = out.length;
+  for (let k = digits.length - 1; k >= 0; k--) {
+    held |= (digits[k] & 0x7f) << bits;
+    bits += 7;
+    if (bits < 8) continue;
+    out[--at] = held & 0xff;
+    held >>= 8;
+    bits -= 8;
+  }
+  if (bits > 0) out[--at] = held;
+  return BigInt('0x' + out.toString('hex'));
 }

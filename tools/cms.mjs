@@ -21,11 +21,13 @@ import {signingTime} from './validity.mjs';
 //   4. content-type    present once, with one value, an OBJECT IDENTIFIER equal to contentType (RFC 5652 sections 5.6 and 11.1).
 //   5. message-digest  present once, with one value, an OCTET STRING equal to the digest of the content (RFC 5652 sections 5.6 and 11.2).
 //   6. signing-time    when present, once, with one value: UTCTime for 1950 through 2049 and GeneralizedTime for other years, both with seconds and Z
-//                      (RFC 5652 section 11.3). Second 60 is refused as a rule of this profile. Which time it states is not judged.
+//                      (RFC 5652 section 11.3). Second 60 is refused as a rule of this profile. Which time it states is not judged;
+//                      signingtime.mjs compares it with the certificate and the clock.
 // Other attributes are not read here beyond the form of an Attribute, also when one occurs twice; signingcert.mjs reads those that name the signing certificate,
-// and algorithmprotection.mjs those that have a copy of the algorithm identifiers. The parser reads lengths of at most two octets, so
+// and algorithmprotection.mjs those that have a copy of the algorithm identifiers; attributelist.mjs reports the ones that no check reads. The parser reads lengths of at most two octets, so
 // attributes whose content has 65536 octets or more are refused as malformed.
-const DATA = '1.2.840.113549.1.7.1', CONTENT_TYPE = '1.2.840.113549.1.9.3', MESSAGE_DIGEST = '1.2.840.113549.1.9.4', SIGNING_TIME = '1.2.840.113549.1.9.5';
+const DATA = '1.2.840.113549.1.7.1', CONTENT_TYPE = '1.2.840.113549.1.9.3', MESSAGE_DIGEST = '1.2.840.113549.1.9.4';
+export const SIGNING_TIME = '1.2.840.113549.1.9.5';
 const SHA_512 = '2.16.840.1.101.3.4.2.3';
 const strengths = new Map([['2.16.840.1.101.3.4.3.17', 1], ['2.16.840.1.101.3.4.3.18', 2], ['2.16.840.1.101.3.4.3.19', 3]]);
 // The digests of RFC 9882 table 1 with the last of the three parameter sets that lists each. RFC 8702 section 3.1 gives the lengths of the two SHAKEs.
@@ -79,6 +81,6 @@ export function checkCmsInput(document, cms, algo) {
   if (messageDigests[0].length !== 1 || messageDigests[0][0].tag !== 0x04) return {result: 'message-digest-malformed'};
   if (!body(document, messageDigests[0][0]).equals(createHash(digest.name, digest.options).update(content).digest())) return {result: 'message-digest-mismatch'};
   if (times.length > 1) return {result: 'signing-time-repeated'};
-  if (times.length === 1 && (times[0].length !== 1 || !signingTime(document, times[0][0]))) return {result: 'signing-time-malformed'};
+  if (times.length === 1 && (times[0].length !== 1 || signingTime(document, times[0][0]) === null)) return {result: 'signing-time-malformed'};
   return {result: 'cms-consistent'};
 }

@@ -8,8 +8,8 @@ import {checkSigningCertificate} from './signingcert.mjs';
 import {checkValidity} from './validity.mjs';
 
 // The SignerInfo (RFC 5652 section 5.3) that the client assembles for its ML-DSA signature (RFC 9882), as standard base64 of its DER encoding, against the
-// held state of signresult.mjs with the member cms of cms.mjs. The client calls this before it puts the SignerInfo into a SignedData; no other check of this
-// component calls it. The rules, in this order:
+// held state of signresult.mjs with the member cms of cms.mjs. The client calls this before it puts the SignerInfo into a SignedData; of the other checks
+// only signeddata.mjs calls it. The rules, in this order:
 //   1. validity     checkValidity of the held state.
 //   2. input        checkCmsInput; a held state without cms is refused there.
 //   3. form         SEQUENCE { version INTEGER, sid SEQUENCE { issuer SEQUENCE, serialNumber INTEGER } or a primitive [0], digestAlgorithm,
@@ -27,7 +27,7 @@ import {checkValidity} from './validity.mjs';
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const body = (der, node) => der.subarray(node.start, node.end);
 
-function algorithm(der, node) {
+export function algorithm(der, node) {
   need(node?.tag === 0x30, 'AlgorithmIdentifier');
   const p = kids(der, node);
   need(p[0]?.tag === 0x06, 'algorithm');

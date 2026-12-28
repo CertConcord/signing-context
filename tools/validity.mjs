@@ -56,11 +56,12 @@ function certTime(der, node) {
   return null;
 }
 
-// Whether a node is the Time of a signing-time attribute (RFC 5652 section 11.3): UTCTime for 1950 through 2049, GeneralizedTime for every other year.
+// The Time of a signing-time attribute (RFC 5652 section 11.3) in seconds since 1970, or null when it does not have this form: UTCTime for 1950 through 2049,
+// GeneralizedTime for every other year.
 export function signingTime(der, node) {
-  if (node.tag !== 0x18) return certTime(der, node) !== null;
+  if (node.tag !== 0x18) return certTime(der, node);
   const s = der.subarray(node.start, node.end).toString('latin1'), year = Number(s.slice(0, 4));
-  return generalized(s) !== null && (year < 1950 || year > 2049);
+  return year < 1950 || year > 2049 ? generalized(s) : null;
 }
 
 function kids(buf, node) {
@@ -92,7 +93,7 @@ export function certificateValidity(der) {
 }
 
 // The private key usage period in seconds since 1970, with null for a time that the certificate does not state, or null when it is malformed.
-function privateKeyPeriod(der) {
+export function privateKeyPeriod(der) {
   const extension = certificateExtensions(der, kids(der, kids(der, tlv(der, 0, der.length))[0])).find(x => x.id === PRIVATE_KEY_USAGE_PERIOD);
   if (!extension) return {notBefore: null, notAfter: null};
   try {

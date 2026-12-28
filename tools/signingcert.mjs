@@ -19,9 +19,9 @@ import {generalNames, kids} from './extensions.mjs';
 //   5. mismatch            certHash is the digest of the whole DER certificate (section 5.4.1.1 with erratum 2364).
 //   6. issuer-mismatch     issuerSerial, when present, has one name, a directoryName with the issuer of the certificate, and its serial number. That the
 //                          octets of the two names are equal is a rule of this profile.
-// Rules 3 to 6 are for the first identifier. Another one limits the certificates that a verifier may use; whether it names one of the chain is not checked, and
-// neither is the content of policies.
-const SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47', SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12', SHA_256 = '2.16.840.1.101.3.4.2.1';
+// Rules 3 to 6 are for the first identifier. Another one can limit the certificates that a verifier may use; signingcertchain.mjs compares those with the chain, and
+// this check does not. The content of policies is not checked.
+const SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47', SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12', SHA_256 = '2.16.840.1.101.3.4.2.1', SHA_1 = {name: 'sha1'};
 export const signingCertificateResults = new Set(['repeated', 'malformed', 'digest-unsupported', 'digest-parameters', 'mismatch', 'issuer-mismatch'].map(x => 'signing-certificate-' + x));
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const body = (der, node) => der.subarray(node.start, node.end);
@@ -66,9 +66,14 @@ function identifiers(der, values, v2) {
   }
 }
 
-function sameIssuerAndSerial(document, {names, serial}, certificate) {
+// issuer is the DER of the name and serialNumber the content of the INTEGER.
+export function sameIssuerAndSerial(document, {names, serial}, {issuer, serialNumber}) {
+  return names.length === 1 && names[0].tag === 0xa4 && body(document, names[0]).equals(issuer) && serial.equals(serialNumber);
+}
+
+function issuerAndSerial(certificate) {
   const {issuer, serialNumber} = parseCertificate(certificate);
-  return names.length === 1 && names[0].tag === 0xa4 && body(document, names[0]).equals(certificate.subarray(issuer.off, issuer.end)) && serial.equals(serialNumber);
+  return {issuer: certificate.subarray(issuer.off, issuer.end), serialNumber};
 }
 
 // found has the values of each occurrence of the attribute.
@@ -77,18 +82,26 @@ function checkAttribute(document, found, v2, certificate) {
   if (found.length > 1) return {result: 'signing-certificate-repeated'};
   const all = identifiers(document, found[0], v2);
   if (all === null) return {result: 'signing-certificate-malformed'};
-  const [first] = all, digest = v2 ? digests.get(first.algorithm) : {name: 'sha1'};
+  const [first] = all, digest = v2 ? digests.get(first.algorithm) : SHA_1;
   if (!digest) return {result: 'signing-certificate-digest-unsupported'};
   if (first.parameters) return {result: 'signing-certificate-digest-parameters'};
   if (!first.hash.equals(createHash(digest.name, digest.options).update(certificate).digest())) return {result: 'signing-certificate-mismatch'};
-  if (first.names !== null && !sameIssuerAndSerial(document, first, certificate)) return {result: 'signing-certificate-issuer-mismatch'};
+  if (first.names !== null && !sameIssuerAndSerial(document, first, issuerAndSerial(certificate))) return {result: 'signing-certificate-issuer-mismatch'};
   return {result: 'signing-certificate-consistent'};
+}
+
+const valuesOf = (document, v2) => signedAttributes(document).filter(a => a.type === (v2 ? SIGNING_CERTIFICATE_V2 : SIGNING_CERTIFICATE)).map(a => a.values);
+
+// The identifiers of one of the two attributes, each with its digest, which is undefined for an algorithm that is not in cms.mjs, or null without the attribute. document has
+// passed checkSigningCertificate with signed attributes.
+export function listedCertificates(document, v2) {
+  const [values] = valuesOf(document, v2);
+  return values ? identifiers(document, values, v2).map(x => ({...x, digest: v2 ? digests.get(x.algorithm) : SHA_1})) : null;
 }
 
 // document has passed checkCmsInput with cms, or cms is undefined. certificate is the DER of the selected certificate.
 export function checkSigningCertificate(document, cms, certificate) {
   if (cms?.signedAttributes !== true) return {result: 'signing-certificate-consistent'};
-  const list = signedAttributes(document), valuesOf = type => list.filter(a => a.type === type).map(a => a.values);
-  const newer = checkAttribute(document, valuesOf(SIGNING_CERTIFICATE_V2), true, certificate);
-  return newer.result === 'signing-certificate-consistent' ? checkAttribute(document, valuesOf(SIGNING_CERTIFICATE), false, certificate) : newer;
+  const newer = checkAttribute(document, valuesOf(document, true), true, certificate);
+  return newer.result === 'signing-certificate-consistent' ? checkAttribute(document, valuesOf(document, false), false, certificate) : newer;
 }

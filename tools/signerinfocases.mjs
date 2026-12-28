@@ -17,7 +17,7 @@ function element(tag, content) {
   return Buffer.concat([Buffer.from(n < 0x80 ? [tag, n] : n < 0x100 ? [tag, 0x81, n] : [tag, 0x82, n >> 8, n & 0xff]), content]);
 }
 
-function partsOf(source) {
+export function partsOf(source) {
   const parts = Object.fromEntries(Object.entries(source.parts).map(([k, v]) => [k, Buffer.from(v, 'hex')]));
   parts.signature = element(0x04, Buffer.from(source.signature, 'base64'));
   if (source.cms.signedAttributes) parts.attributes = Buffer.concat([Buffer.from([0xa0]), Buffer.from(source.document, 'hex').subarray(1)]);
@@ -39,16 +39,17 @@ function certificateOf(der, change) {
   return out;
 }
 
-export function signerInfoCall(doc, docs) {
-  return c => {
-    const source = doc.sources[c.source], {held} = structuredClone(docs.result.cases.find(x => x.id === 'accepted-' + source.set)), cms = structuredClone(source.cms);
-    held.response.cert.certificates = held.response.cert.certificates.map(x => certificateOf(Buffer.from(docs.certKey.certificates[x.certificate].der, 'base64'), c.held).toString('base64'));
-    if (c.held === 'other-content') cms.content = Buffer.concat([Buffer.from(cms.content, 'base64'), Buffer.alloc(1)]).toString('base64');
-    Object.assign(held, {document: Buffer.from(source.document, 'hex').toString('base64')}, c.held?.endsWith('without-cms') ? {} : {cms});
-    if (c.held?.startsWith('expired')) held.now = Date.UTC(2040, 0, 29, 4, 32, 11) / 1000; // one second after notAfter
-    return checkSignerInfo(held, argument(source, c.signerInfo));
-  };
+// The held state of a source, with a change by name.
+export function heldOf(source, change, docs) {
+  const {held} = structuredClone(docs.result.cases.find(x => x.id === 'accepted-' + source.set)), cms = structuredClone(source.cms);
+  held.response.cert.certificates = held.response.cert.certificates.map(x => certificateOf(Buffer.from(docs.certKey.certificates[x.certificate].der, 'base64'), change).toString('base64'));
+  if (change === 'other-content') cms.content = Buffer.concat([Buffer.from(cms.content, 'base64'), Buffer.alloc(1)]).toString('base64');
+  Object.assign(held, {document: Buffer.from(source.document, 'hex').toString('base64')}, change?.endsWith('without-cms') ? {} : {cms});
+  if (change?.startsWith('expired')) held.now = Date.UTC(2040, 0, 29, 4, 32, 11) / 1000; // one second after notAfter
+  return held;
 }
+
+export const signerInfoCall = (doc, docs) => c => checkSignerInfo(heldOf(doc.sources[c.source], c.held, docs), argument(doc.sources[c.source], c.signerInfo));
 
 export function replaySignerInfoCases(doc, docs) {
   const ids = new Set(), inputs = new Set(), run = signerInfoCall(doc, docs);

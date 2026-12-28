@@ -2,6 +2,43 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01: notices for the examples of two RFCs
+
+- `NOTICE` now names every case file with keys, certificates or messages of RFC 9881 and RFC 9882, which are under the Revised BSD License. Before, it left out the RFC 9882 messages in four files and the RFC 9881 material in twenty. No case changes.
+
+## Draft 01: signed attributes that no check reads
+
+- New: before it signs, a client can get a list of the signed attributes, with the check that reads each one, or none. A commitment, a signature policy or an unknown attribute that the application added is then no longer signed unnoticed. RFC 8551 section 2.5 recommends that an interactive client shows such attributes to the user.
+- The check refuses thirteen attributes that must be unsigned, with `attribute-must-be-unsigned`: the countersignature (RFC 5652 section 11.4) and twelve of ETSI EN 319 122-1. It refuses a commitment type that occurs twice or cannot be read, with `commitment-type-repeated` and `commitment-type-malformed`.
+- The refusals of the validity check and of the `cms` input come first. No other check calls the new one, so a client that does not make it gets the same results as before and still signs such attributes.
+- The new `attribute-list-cases.json` corpus has 101 vectors. No earlier vector changes its result.
+
+## Draft 01: the time in a signing-time attribute
+
+- New: before it signs, a client can compare the time in the signing-time attribute with the validity of its certificate, with a privateKeyUsagePeriod and with its clock. The report lists what does not fit and gives the difference to the clock in seconds.
+- The caller must give both limits for the clock. There is no default, and an invalid limit gives `signing-time-limits-invalid`.
+- Apart from that result and the refusals of the validity check and of the `cms` input, which come first, the check reports and does not refuse. RFC 5652 section 11.3 imposes no requirement on the correctness of this time.
+- The new `signing-time-cases.json` corpus has 106 vectors. No other check calls the new one, and no earlier vector changes its result.
+- The function `signingTime` that `tools/validity.mjs` exports returned true or false before. It now returns the time in seconds since 1970, or null for a value that does not have the form of RFC 5652 section 11.3. The start of 1970 gives 0, so a caller has to compare with null.
+
+## Draft 01: the issuers that a signing certificate attribute lists
+
+- New: a client in `certificates` "chain" mode can compare the certificates that signing-certificate-v2 or signing-certificate lists after the first one with its own chain before it signs. The report gives the issuers that are not listed, the identifiers that name no element of the chain, and those with an unknown digest algorithm.
+- The check reports and does not judge. RFC 5035, its erratum 6566, which is held for a document update, and ETSI EN 319 122-1 read such a list in different ways, and the draft says how. The results whose names start with `issuers-` are no refusals. A later identifier with parameters in a known digest algorithm is refused, with `signing-certificate-digest-parameters`.
+- Another issuer and serial number in a later identifier are reported and change no result. For the first identifier they still give `signing-certificate-issuer-mismatch`.
+- An object identifier with very long parts is now read in much less time. No result changes; the new `dotted-identifier-cases.json` corpus has 68 vectors for it.
+- The new `signing-certificate-chain-cases.json` corpus has 132 vectors. No other check calls the new one, and no earlier vector changes its result.
+
+## Draft 01: the SignedData of a CMS signature
+
+- New: a client that has assembled a SignedData can check it against its held state before it sends it. The version, the digest algorithms, the content type, the content and the certificates are compared, and then the check of the SignerInfo runs. There are eleven new refusals, in the table of the order of the rules, and a pass says whether the content and the selected certificate are in the value.
+- The check is for what this client makes: DER, one SignerInfo, and certificates and CRLs in their usual types only. RFC 5652 also allows other forms, and a refusal of one of them does not say that it is wrong.
+- That the digest algorithm must be listed is a rule of this profile. An absent content and absent certificates are not refused.
+- The largest value has 16777218 octets. This check alone reads lengths of three octets; the other checks keep their limits.
+- A result of this check is no reason to sign again: the client assembles the value again from the signature that it has.
+- The draft now says that a service should write names as RFC 4514 section 2 does, and that quotation marks and spaces next to a plus sign make a name malformed. That is no change of a result.
+- The new `signed-data-cases.json` corpus has 204 vectors and the new `compared-value-cases.json` corpus has 6 for behavior that does not change. No other check calls the new one. It calls the check of the SignerInfo, which until now no other check called. No earlier vector changes its result.
+
 ## Draft 01: one list of superseded expectations
 
 - New: `superseded.json` lists the 113 cases of earlier corpora whose expectation a later change replaced, with the earlier expectation, the present one, the section of this file that made the change and a corpus that holds the present result. A member that the present expectation leaves out, such as `selected`, has no value any more.
