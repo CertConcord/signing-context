@@ -87,14 +87,16 @@ export function evaluateClaim(host, claim) {
 // Links a version 6 signature to one operation: the RP-issued challenge is the operation ID.
 export function verifyWebauthnOutcome(op, outcome) {
   if (outcome.assertionVerified !== true) return 'unauthenticated-result';
-  if (outcome.type !== 'webauthn.get' || outcome.rpId !== op.rpId ||
-      outcome.origin !== op.origin) return 'scope-mismatch';
-  if (outcome.challenge !== op.challenge) return 'operation-mismatch';
-  if (outcome.credentialId !== op.credentialId) return 'credential-mismatch';
+  // The fields that name the operation must be there: two absent values are not equal.
+  const named = key => typeof op[key] === 'string' && op[key].length > 0;
+  if (outcome.type !== 'webauthn.get' || !named('rpId') || outcome.rpId !== op.rpId ||
+      !named('origin') || outcome.origin !== op.origin) return 'scope-mismatch';
+  if (!named('challenge') || outcome.challenge !== op.challenge) return 'operation-mismatch';
+  if (!named('credentialId') || outcome.credentialId !== op.credentialId) return 'credential-mismatch';
   if (typeof outcome.authDataSig !== 'string' || outcome.authDataSig.length === 0 ||
       outcome.clientSig !== outcome.authDataSig) return 'signature-not-authenticated';
-  if (outcome.verifiedWith?.keyHandle !== op.keyHandle ||
-      outcome.verifiedWith?.tbs !== op.tbs ||
+  if (!named('keyHandle') || outcome.verifiedWith?.keyHandle !== op.keyHandle ||
+      !named('tbs') || outcome.verifiedWith?.tbs !== op.tbs ||
       !sameOptionalArgs(op, outcome.verifiedWith ?? {})) return 'input-mismatch';
   // Ordinary signature verification with locally supplied COSE arguments does not establish
   // which raw CBOR bytes reached the signer. These synthetic fields represent separately
@@ -110,8 +112,9 @@ export function verifyWebauthnOutcome(op, outcome) {
     return 'args-binding-unproven';
   if (outcome.flags?.up !== true || (op.keyPolicy?.uv === true && outcome.flags?.uv !== true))
     return 'policy-unmet';
-  // Amended host: the authenticator echoes the bound op in the signed authenticator data.
-  if (Object.hasOwn(op, 'operationId') && outcome.authDataOp !== op.operationId)
+  // Amended host: the authenticator echoes the bound op in the signed authenticator data. An op that was not requested contradicts the request,
+  // and a requested one that is not valid identifies no operation.
+  if (outcome.authDataOp !== op.operationId || Object.hasOwn(op, 'operationId') && !validOperationId(op.operationId))
     return 'operation-mismatch';
   return 'linked';
 }
@@ -140,6 +143,7 @@ function runAmendedBoundary(vector, base) {
   });
   let invocations = 0;
   for (const step of vector.steps) {
+    assert(!Object.hasOwn(step, 'exposes'), `${vector.id}: the authenticator alone gives a page nothing`);
     const request = {...baseRequest, ...structuredClone(step.requestPatch ?? {})};
     const scoped = request.requesterAuthenticated === true &&
       typeof request.requester === 'string' && request.requester.length > 0 &&
@@ -179,9 +183,11 @@ function runAmendedBoundary(vector, base) {
         break;
       case 'status':
         if (!scoped || !validOperationId(request.op)) actual = 'unknown';
+        // Without time the answer is the same for every operation, so no record is looked at.
+        else if (!clock.available) actual = 'clock-unavailable';
         else {
           const record = records.get(key);
-          actual = record && clock.available ? `completed:${record.sig}` : 'unknown';
+          actual = record ? `completed:${record.sig}` : 'unknown';
         }
         break;
       default: throw new Error(`Unknown boundary action ${step.action}`);
@@ -246,7 +252,7 @@ export function replayHostCases(corpus) {
     } else if (vector.kind === 'boundary') {
       runAmendedBoundary(vector, corpus.amendedBoundary);
     } else if (vector.kind === 'ceremony') {
-      runCeremony({...vector, operation: corpus.baseOperation, outcome: corpus.baseOutcome});
+      runCeremony({...vector, operation: {...corpus.baseOperation, ...vector.operationPatch}, outcome: {...corpus.baseOutcome, ...vector.outcomePatch}});
     } else throw new Error(`Unknown host case kind ${vector.kind}`);
   }
   return corpus.cases.length;

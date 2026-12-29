@@ -12,7 +12,8 @@ import {AKI, BASIC_CONSTRAINTS, KEY_USAGE, NO_REV_AVAIL, SKI, authorityKeyIdValu
 // show that the array reaches a trust anchor (a missing root is normal), and says nothing about revocation or the
 // validity of the CA certificates (checkChainValidity below checks that). A result other than chain-consistent does not change the certificate selection and
 // is no statement about the signature; the client does not embed or pass on that chain as checked, and obtains the chain
-// in another way or leaves path building to the verifier. The checks run in this order:
+// in another way or leaves path building to the verifier. A request whose certificates member is not "chain" gives
+// chain-not-requested, whatever the response is: the array of another mode is not the chain. The checks run in this order:
 //   1. selection   selectCertificate; its result passes through.
 //   2. length      at most 8 elements (a profile bound), before any other element than the end entity is parsed.
 //   3. repeats     no two elements with the same encoding.
@@ -147,9 +148,17 @@ function issuerKey(c, importKey) {
   if (!set) return null;
   need(!c.keyParams && c.keyBits[0] === 0 && c.keyBits.length - 1 === set.publicKey, 'issuer public key');
   const key = c.keyBits.subarray(1);
-  if (set.slhDsa) try {importKey(set, key);} catch {return null;}
+  if (set.slhDsa) try {importKey({...set}, key);} catch {return null;}
   return {set, key};
 }
+// issuerKey with at most one call of importKey for each certificate, for one check: one that would give another result the second time changes nothing.
+const keysOnce = importKey => {
+  const keys = new Map();
+  return c => {
+    if (!keys.has(c)) keys.set(c, issuerKey(c, importKey));
+    return keys.get(c);
+  };
+};
 const selfIssued = c => c.issuer.equals(c.subject);
 
 // What signingcertchain.mjs reads of an element of a consistent chain. parseCertificate of certkey.mjs refuses a serial number of more than 20 octets, which a
@@ -160,22 +169,23 @@ export function issuedAs(der) {
 }
 
 // The signature algorithm of c under the key of issuer: another issuer key than ML-DSA or pure SLH-DSA is unsupported.
-function signedBy(c, issuer, importKey) {
+function signedBy(c, issuer, keyOf) {
   if (!c.tbsSigAlg.equals(c.sigAlg)) return 'chain-algorithm-mismatch';
-  const k = issuerKey(issuer, importKey);
+  const k = keyOf(issuer);
   if (k === null) return 'chain-unsupported';
   if (c.sigOid !== k.set.oidDer || c.sigParams) return 'chain-algorithm-mismatch';
   return null;
 }
-const verifies = (c, issuer, importKey) => {
-  const k = issuerKey(issuer, importKey);
+const verifies = (c, issuer, keyOf) => {
+  const k = keyOf(issuer);
   return verifyPure(k.set, k.key, c.tbs, c.signature.subarray(1));
 };
 
-// settings.importKey stands in for the key import of the runtime, so that a runtime without SLH-DSA can be tested.
+// settings.importKey stands in for the key import of the runtime, so that a runtime without SLH-DSA can be tested. It gets a copy
+// of the parameter set, so it cannot change a later call. It is called at most once for an element in a check; verifyPure loads the key by itself.
 export function checkChain(request, response, settings = {}) {
-  const {importKey = publicKey} = settings;
-  assert.equal(request.certificates, 'chain', 'request');
+  const {importKey = publicKey} = settings, keyOf = keysOnce(importKey);
+  if (request.certificates !== 'chain') return {result: 'chain-not-requested'};
   const selected = selectCertificate(request, response, settings);
   if (selected.result !== 'selected') return {result: selected.result};
   const list = response.cert.certificates;
@@ -191,11 +201,11 @@ export function checkChain(request, response, settings = {}) {
   try {
     for (let i = 0; i + 1 < certs.length; i++) {
       const c = certs[i], issuer = certs[i + 1];
-      const alg = signedBy(c, issuer, importKey);
+      const alg = signedBy(c, issuer, keyOf);
       if (alg) return {result: alg};
       if (emptyName(issuer.issuer) || emptyName(issuer.subject)) return {result: 'chain-name-invalid'};
       if (!c.issuer.equals(issuer.subject)) return {result: 'chain-name-mismatch'};
-      if (!verifies(c, issuer, importKey)) return {result: 'chain-signature-invalid'};
+      if (!verifies(c, issuer, keyOf)) return {result: 'chain-signature-invalid'};
       for (const [id, x] of issuer.ext) {
         if (PATH_CONSTRAINTS.has(id) || x.critical && id !== BASIC_CONSTRAINTS && id !== KEY_USAGE) return {result: 'chain-unsupported'};
       }
@@ -212,7 +222,7 @@ export function checkChain(request, response, settings = {}) {
     const last = certs.at(-1);
     if (selfIssued(last)) {
       if (!last.tbsSigAlg.equals(last.sigAlg)) return {result: 'chain-algorithm-mismatch'};
-      if (signedBy(last, last, importKey) !== null || !verifies(last, last, importKey)) return {result: 'chain-unsupported'};
+      if (signedBy(last, last, keyOf) !== null || !verifies(last, last, keyOf)) return {result: 'chain-unsupported'};
       const a = authorityKeyId(last), s = subjectKeyId(last);
       if (a.keyId !== null && s !== null && !a.keyId.equals(s)) return {result: 'chain-key-identifier-mismatch'};
     } else {

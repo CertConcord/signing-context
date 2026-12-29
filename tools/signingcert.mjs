@@ -93,10 +93,10 @@ function checkAttribute(document, found, v2, certificate) {
 const valuesOf = (document, v2) => signedAttributes(document).filter(a => a.type === (v2 ? SIGNING_CERTIFICATE_V2 : SIGNING_CERTIFICATE)).map(a => a.values);
 
 // The identifiers of one of the two attributes, each with its digest, which is undefined for an algorithm that is not in cms.mjs, or null without the attribute. document has
-// passed checkSigningCertificate with signed attributes.
+// passed checkSigningCertificate with signed attributes. The digest is a copy, so a caller that changes it does not change a later call.
 export function listedCertificates(document, v2) {
   const [values] = valuesOf(document, v2);
-  return values ? identifiers(document, values, v2).map(x => ({...x, digest: v2 ? digests.get(x.algorithm) : SHA_1})) : null;
+  return values ? identifiers(document, values, v2).map(x => ({...x, digest: structuredClone(v2 ? digests.get(x.algorithm) : SHA_1)})) : null;
 }
 
 // document has passed checkCmsInput with cms, or cms is undefined. certificate is the DER of the selected certificate.

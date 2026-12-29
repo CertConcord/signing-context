@@ -2,6 +2,74 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01: a failed signing call, absent fields and renewals
+
+- Before, the two-clock model kept no record when the signing key call failed, so a repeated request used the key again. It also kept and passed on the buffers of its callers and returned a result that was signed after its deadline. Now the record stands before the call, only a nonempty Buffer is a signature, the values are copies, and the deadline and the time are read again after the call.
+- Before, a WebAuthn result was `linked` when the request and the result both lacked the RP ID, origin, challenge, credential ID, key handle or signing input, or had them empty. Now each of these must be a nonempty string, and the result names the comparison that fails.
+- A ceremony with an empty operation ID now stays unresolved after a delivery, where it completed before.
+- Before, the model of the core service renewed an authorization of `credentials/authorize` that was not for one signature over one digest in canonical base64, had no `credentialID` that is a string, or had members of an approval object, other entries or a refused `signatureQualifier`, accepted a `signatureQualifier` in an approval object that was not a string, and admitted a request with its own period under a default above the maximum. Now these give `renewal-declined` and `unsupported`.
+- The RSA exception is closed for a negative state time, also for a direct caller.
+- The new `model-point-cases.json` corpus has 36 vectors. No earlier vector changes its result.
+
+## Draft 01: the renewal of an authorization and members of an approval object
+
+- Before, the model of the core service renewed the authorization of every grant: also of `oauth2/authorize`, of a credential creation or deletion, and of a grant that it does not know. Now only an authorization of `credentials/authorize` can be renewed, as CSC API 2.2.0.0 section 11.11 says, and the result for every other one is `renewal-declined`. Its token and its expiry stay as they were.
+- Before, the model did not look at `type`, `locations`, `signatureQualifier` or `otherDetails` of an authorization with `hashes`, so it also accepted one whose `locations` name another service. CSC API 2.2.0.0 section 8.2.2 forbids `hashes` beside `authorization_details`. Now `type`, `locations` and `otherDetails` give `unsupported`, before the checks of the revocation, the expiry and the binding. `signatureQualifier` gives it for `credentials/authorize`, which has no such parameter (section 11.8), and for `oauth2/authorize`, which has it, only when it is not a string.
+- Before, a WebAuthn result was `linked` when it had the same operation ID as the request, also when that ID was not of 16 to 64 bytes, which the model writes as lowercase hexadecimal digits. Now the result is `operation-mismatch`.
+- The new `renewal-and-form-cases.json` corpus has 38 vectors. One vector of `cases.json` has another result now, in `superseded.json`: it renews an authorization of `oauth2/authorize`.
+- New: an entry of `superseded.json` can replace only the results of a case. The check refuses one that replaces an input or drops the steps.
+
+## Draft 01: an approval object needs an OAuth authorization
+
+- Before, the model of the core service also accepted an authorization of `credentials/authorize` with an approval object (`documentDigests`) and no `hashes`. CSC API 2.2.0.0 section 11.8 has no parameter for such an object. Now the result is `unsupported`, before the checks of its type, its location and its expiry. An authorization of a credential from `oauth2/authorize` can carry it as before.
+- Before, a WebAuthn result with an operation ID in the signed authenticator data was `linked` to a request that had none, and a ceremony took it as `completed` or `reuse-detected`. Now the result is `operation-mismatch`, as for another operation ID, after every other check of the result.
+- The draft now says that ceremony evidence needs a registered signing key, and why. The model already required it.
+- 23 vectors of `cases.json` have another input: their approval object now belongs to an `oauth2/authorize` authorization, because an approval object now needs one. Their expected results are the same.
+- The new `approval-grant-cases.json` corpus has 11 vectors. No other vector changes, neither its input nor its result.
+
+## Draft 01: vectors for single conditions of the models
+
+- The new `input-condition-cases.json` corpus has 97 vectors for the core service, the host mapping, the same-client browser origin and the remote key boundary. They test conditions that the earlier vectors did not test, such as an authorization that was never issued, a key identity that is not a string and an octet outside its range.
+- No rule changes, and no earlier vector changes its result.
+
+## Draft 01: how the checks of the chain are called
+
+- Before, the check of the certificate chain, the one of its validity and the one of the listed certificates ended with an error and no result when the `credentials/info` request was not in "chain" mode, also for a client that uses "single" mode or leaves the member out. Now the result is `chain-not-requested`. It comes before every other result of these checks.
+- The check of the chain asked up to four times whether the runtime can import the SLH-DSA key of an issuer. When the first import succeeded and a later one failed, it ended with an error and no result, or gave `chain-unsupported` for a self-signed last element. Now it asks at most once for each element, so a later import no longer changes the result. The verification of a signature loads the key by itself, and this change does not cover a failure there.
+- The draft now says of one host vector that the answer of the authenticator has the signature. The model has no page.
+- The new `chain-call-cases.json` corpus has 67 vectors. No earlier vector changes its result.
+
+## Draft 01: a status request while the authenticator has no time
+
+- Before, a status request to the proposed authenticator had the answer `op-unknown` (9) while the authenticator had no time, as for an operation that it does not hold. Now the answer is `time-unavailable-retry-later` (11) for every operation, whether it is held, spent or unknown.
+- The check before the first dispatch in the same-client browser profile is such a request. Before, the browser took that answer as the statement that there is no result and sent the sign request, so it could miss the result of another client, or of its own operation after a reset of its profile. Now it sends nothing after 11, leaves the reservation as it was, and the same request can come again later. An answer 11 to a later status request changes no record of the browser and no result for the page.
+- The draft says what stays open: another client can sign between the check and the sign request, and an authenticator that follows the earlier text still answers `op-unknown` without time, which the browser cannot tell from a true answer.
+- The new `status-time-cases.json` corpus has 81 vectors. 17 vectors of `two-clock-cases.json` and 28 of `webauthn-time-cases.json` have another result now. They are in `superseded.json`, which for them has all steps of the vector, because their expectations are in the steps.
+
+## Draft 01: a held document that is not canonical base64
+
+- Before, every check that takes a held state except the one of the record before submission also accepted a held document in another form: base64url, with a line break or another character, without padding, as octets or as an array. That includes the checks that accept a returned signature, so the result was `accepted` after the service had signed. A number or an absent document ended these checks with an error and no result. Now the document must be a string in canonical base64, or the result is `document-malformed`. An empty document is still accepted.
+- This applies to the check of the signing request, the three checks of a returned signature, and those of the listed certificates, the signing-time, the list of signed attributes, the SignerInfo and the SignedData. The rule comes after the check of the validity or of the chain and before the check of the `cms` input. The record before submission keeps its result `record-malformed`.
+- `listedCertificates` gave its caller the object of the module that describes a digest, and `checkChain` gave `settings.importKey` the one that describes a parameter set. A caller that changed it changed later calls. Now each gets a copy.
+- The draft now says what the time to read a large SignedData is, and that the content of the parameters of another digest algorithm in it is not read.
+- The new `held-document-cases.json` corpus has 145 vectors. No earlier vector changes its result.
+
+## Draft 01: a browser and an authenticator with different clocks
+
+- The proposed same-client browser profile no longer assumes that the browser and the authenticator read the same clock. Each judges by its own: the authenticator when it answers, the browser when it releases the answer.
+- Sections 6.1 and 6.1.1 disagreed: after `time-unavailable-retry-later` the caller was told to repeat the request, but the browser had already recorded the dispatch and would never send it again. Now that answer to the call that wrote the mark removes it, and the repeated request has the same challenge, the same input and a new deadline of the browser. No other answer does this.
+- An answer that is lost, cannot be read or has another error value than 9, 10 and 11 to the first sign request leaves the operation unresolved; 9 and 10 spend it, also in reply to a sign retry of a completed operation. A retry of an unresolved operation is a status request and never a second sign request.
+- An unrepresentable deadline spends the reservation only if the browser finds it. If only the authenticator does, the browser cannot tell that from another error and the operation is unresolved. Before, the draft said that it was spent in both cases. The draft also no longer says that the result is erased when only the deadline of the browser is reached; it can then no longer be returned. When two calls are made for one reservation, their sign requests are never open at the same time, and the browser must not let one call spend an operation that the other has dispatched. The model runs one call at a time and does not show this.
+- The draft now says that the check for the result of another client before the first dispatch can miss one while the authenticator has no time, and that the profile rests on the unpredictable challenge. Therefore one sentence is narrower: after a reset of its profile, a browser is kept from reclaiming an old operation as a new one only if this check sees the result; if it does not, that result can be returned until the authenticator reaches its deadline: by the sign request if the input is the same and time returns before it, and by every status request after an answer that left the operation unresolved. An earlier deadline of the browser no longer counts. A result that the check sees now spends the reservation.
+- The new `two-clock-cases.json` corpus has 252 vectors. No earlier vector changes its result.
+
+Follow-up to the list of signed attributes:
+
+- The draft now says that the report has no commitment type when there are two such attributes, that a client which follows RFC 8551 section 2.5 should display CMSAlgorithmProtection as well, and that the content of a second member of a commitment qualifier is checked only by the DER rules for all signed attributes.
+- The new `attribute-list-order-cases.json` corpus has 2 vectors for the order of the earlier checks and for an attribute that occurs three times. No check changes.
+
+Notices: `NOTICE` now also names the SLH-DSA examples of RFC 9909 in three case files and the NIST test keys in two of them.
+
 ## Draft 01: notices for the examples of two RFCs
 
 - `NOTICE` now names every case file with keys, certificates or messages of RFC 9881 and RFC 9882, which are under the Revised BSD License. Before, it left out the RFC 9882 messages in four files and the RFC 9881 material in twenty. No case changes.

@@ -55,6 +55,14 @@ function linkedDigests(authorization) {
 }
 
 const credentialGrants = ['credentials/authorize', 'oauth2/authorize:credential'];
+// Members that only an approval object has, other than its digests, and the other entries of its array.
+const approvalMembers = ['type', 'locations', 'otherDetails'];
+// signatureQualifier is a string. It is a parameter of oauth2/authorize beside `hashes` (CSC API 8.2.2), but not one of credentials/authorize (11.8).
+const qualifierRefused = authorization => Object.hasOwn(authorization, 'signatureQualifier') &&
+  (authorization.grant !== 'oauth2/authorize:credential' || typeof authorization.signatureQualifier !== 'string');
+// What an authorization of the form with `hashes` must have, whatever the request: otherwise no submission can use it.
+const hashFormRefused = authorization => Object.hasOwn(authorization, 'documentDigests') ||
+  approvalMembers.some(member => Object.hasOwn(authorization, member)) || qualifierRefused(authorization);
 export const approvalTypes = ['https://cloudsignatureconsortium.org/2025/credential', 'credential'];
 
 export function validClientId(value) {
@@ -187,6 +195,9 @@ function runCase(corpus, vector) {
     if (!Number.isSafeInteger(effectiveValidityPeriod) ||
         effectiveValidityPeriod <= 0) return 'unsupported';
     // CSC lets the service policy declare a maximum validity_period; out-of-bounds values are rejected.
+    // A default above the declared maximum is an inconsistent policy, also for a request that names its period.
+    if (Object.hasOwn(capability, 'maxValidityPeriod') && Number.isSafeInteger(capability.maxValidityPeriod) &&
+        Number.isSafeInteger(capability.defaultValidityPeriod) && capability.defaultValidityPeriod > capability.maxValidityPeriod) return 'unsupported';
     if (Object.hasOwn(capability, 'maxValidityPeriod') &&
         (!Number.isSafeInteger(capability.maxValidityPeriod) || capability.maxValidityPeriod <= 0 ||
          effectiveValidityPeriod > capability.maxValidityPeriod)) return 'unsupported';
@@ -195,9 +206,11 @@ function runCase(corpus, vector) {
     // (CSC API 8.1.4); creation, deletion or service-token-only grants carry no such event.
     if (!credentialGrants.includes(authorization.grant)) return 'unsupported';
     if (authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
-        linked === null || linked.length !== 1) return 'unsupported';
+        linked === null || linked.length !== 1 || qualifierRefused(authorization)) return 'unsupported';
     // RFC 9396: `type` fixes the object's meaning; `locations` restricts the audience by exact string.
     if (Object.hasOwn(authorization, 'documentDigests')) {
+      // credentials/authorize has no parameter for an approval object (CSC API 11.8).
+      if (authorization.grant !== 'oauth2/authorize:credential') return 'unsupported';
       if (!approvalTypes.includes(authorization.type)) return 'unsupported';
       // Other entries of the same authorization_details array (RFC 9396 section 2).
       const others = authorization.otherDetails ?? [];
@@ -209,6 +222,9 @@ function runCase(corpus, vector) {
             !authorization.locations.every(item => typeof item === 'string')) return 'unsupported';
         if (!authorization.locations.includes(candidate.service)) return 'unauthorized';
       }
+    } else if (hashFormRefused(authorization)) {
+      // CSC API 8.2.2: `hashes` is not used beside authorization_details, so these members have no meaning without `documentDigests`.
+      return 'unsupported';
     }
     if (durable.revoked || expired()) return 'unauthorized';
     if (!bound(candidate, authorizationView()) || candidate.authorizationRef !== durable.currentSad ||
@@ -367,7 +383,9 @@ function runCase(corpus, vector) {
       // CSC credentials/extendTransaction: a new SAD for the same event, never a new slot or digest.
       case 'renew': {
         const presented = Object.hasOwn(step, 'authorizationRef') ? step.authorizationRef : durable.currentSad;
-        if (!clockAvailable || presented !== durable.currentSad || durable.revoked || expired() ||
+        // CSC API 11.11: the SAD is of credentials/authorize or of an earlier renewal. No SAD is renewed for an authorization that is not for one signature over one digest.
+        if (authorization.grant !== 'credentials/authorize' || authorization.numSignatures !== 1 || typeof authorization.credentialID !== 'string' ||
+            linked === null || linked.length !== 1 || !canonicalBytes(linked[0]) || hashFormRefused(authorization) || !clockAvailable || presented !== durable.currentSad || durable.revoked || expired() ||
             (Object.hasOwn(step, 'hashes') && !sameHashes(step.hashes, linked)) ||
             typeof step.newRef !== 'string' || durable.issuedSads.includes(step.newRef)) return 'renewal-declined';
         if (Object.hasOwn(step, 'expiresAt')) {

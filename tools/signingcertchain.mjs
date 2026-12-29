@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {checkChain, issuedAs} from './chain.mjs';
-import {checkCmsInput} from './cms.mjs';
+import {checkCmsInput, heldDocument} from './cms.mjs';
 import {selectCertificate} from './credinfo.mjs';
 import {checkSigningCertificate, listedCertificates, sameIssuerAndSerial} from './signingcert.mjs';
 
@@ -12,7 +12,7 @@ import {checkSigningCertificate, listedCertificates, sameIssuerAndSerial} from '
 //   ETSI EN 319 122-1 5.2.2.1     the list may have some or all certificates of the path, and also the trust anchor.
 //   erratum 6566 of RFC 5035      has the status Held for Document Update: every listed certificate must be in the chain. It is no rule here.
 // No other check calls this one, and no result says that a signature is invalid. held has the credentials/info request and response, the document and cms.
-// The results of checkChain, checkCmsInput and checkSigningCertificate come first and pass through. Then each attribute is read alone, by its later
+// The results of checkChain, with chain-not-requested for another mode, document-malformed of heldDocument, and the results of checkCmsInput and checkSigningCertificate come first, in this order. Then each attribute is read alone, by its later
 // identifiers:
 //   1. signing-certificate-digest-parameters  one has a digest algorithm of cms.mjs with parameters; the rule for whoever makes an identifier.
 //   2. issuers-unrestricted   there is none, or each names the selected certificate again.
@@ -57,7 +57,8 @@ export function checkListedIssuers(held) {
   const {request, response, cms, settings} = held;
   const linked = checkChain(request, response, settings);
   if (linked.result !== 'chain-consistent') return {result: linked.result};
-  const {algo} = selectCertificate(request, response, settings), document = Buffer.from(held.document, 'base64');
+  const {algo} = selectCertificate(request, response, settings), document = heldDocument(held);
+  if (document === null) return {result: 'document-malformed'};
   const input = checkCmsInput(document, cms, algo);
   if (input.result !== 'cms-consistent') return input;
   const chain = response.cert.certificates.map(s => issuedAs(Buffer.from(s, 'base64')));

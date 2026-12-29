@@ -1,4 +1,4 @@
-import {checkCmsInput, signedAttributes} from './cms.mjs';
+import {checkCmsInput, heldDocument, signedAttributes} from './cms.mjs';
 import {Malformed, dotted} from './der.mjs';
 import {kids} from './extensions.mjs';
 import {checkValidity} from './validity.mjs';
@@ -6,7 +6,7 @@ import {checkValidity} from './validity.mjs';
 // What the signed attributes of a CMS signature have besides the ones that a check of this component reads, for a client that shows it before the key is used.
 // RFC 8551 section 2.5: an interactive sending agent that includes signed attributes other than those listed there SHOULD display them to the user. held has
 // request, response, settings, now, document and cms. No other check calls this one. The results, in this order:
-//   1. the results of checkValidity other than valid, and then those of checkCmsInput other than cms-consistent.
+//   1. the results of checkValidity other than valid, then document-malformed of heldDocument, and then the results of checkCmsInput other than cms-consistent.
 //   2. attributes-absent            cms states a signature without signed attributes.
 //   3. attribute-must-be-unsigned   one or more of mustBeUnsigned are there: the countersignature (RFC 5652 section 11.4, MUST NOT), and those that
 //                                   ETSI EN 319 122-1 says shall be unsigned. That says it for CAdES; for other CMS signatures it is a rule of this profile.
@@ -15,7 +15,8 @@ import {checkValidity} from './validity.mjs';
 //   5. commitment-type-malformed    it does not have exactly one value of the type CommitmentTypeIndication (ETSI EN 319 122-1 clause 5.2.3).
 //   6. attributes-unread            one or more attributes that no other check reads. This is a report and no refusal.
 //   7. attributes-all-read          each attribute has a check that reads it. This does not say that the check was made or passed.
-// From 3 on the report has: about, the types that the result is about; commitmentType, the identifier in the one commitment type that can be read, or null;
+// From 3 on the report has: about, the types that the result is about; commitmentType, the identifier in the commitment type if there is exactly one such
+// attribute and it can be read, or null, also when one of two can be read;
 // and attributes, one entry for each type in the order in which the types first occur. Its readBy names the check: cms-input is checkCmsInput,
 // signing-certificate is checkSigningCertificate and algorithm-protection is checkAlgorithmProtection. The value of a signing-time and the identifiers after the
 // first in a signing certificate attribute are compared by signingtime.mjs and signingcertchain.mjs only.
@@ -85,7 +86,9 @@ export function checkAttributeList(held) {
   const {request, response, settings, cms, now} = held;
   const valid = checkValidity(request, response, now, settings);
   if (valid.result !== 'valid') return {result: valid.result};
-  const document = Buffer.from(held.document, 'base64'), input = checkCmsInput(document, cms, valid.algo);
+  const document = heldDocument(held);
+  if (document === null) return {result: 'document-malformed'};
+  const input = checkCmsInput(document, cms, valid.algo);
   if (input.result !== 'cms-consistent') return input;
   if (!cms.signedAttributes) return {result: 'attributes-absent'};
   const types = new Map();

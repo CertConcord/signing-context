@@ -1,4 +1,4 @@
-import {checkCmsInput} from './cms.mjs';
+import {checkCmsInput, heldDocument} from './cms.mjs';
 import {Malformed, dotted, integerContent, tlv} from './der.mjs';
 import {algorithm, checkSignerInfo} from './signerinfo.mjs';
 import {checkValidity} from './validity.mjs';
@@ -6,7 +6,7 @@ import {checkValidity} from './validity.mjs';
 // The SignedData (RFC 5652 section 5.1) that the client assembles around its SignerInfo, as standard base64 of the DER encoding of a ContentInfo, against the
 // held state of signresult.mjs with the member cms of cms.mjs. No other check of this component calls it. The rules, in this order:
 //   1. validity     checkValidity of the held state.
-//   2. input        checkCmsInput; a held state without cms is refused there.
+//   2. input        document-malformed of heldDocument, then checkCmsInput; a held state without cms is refused there.
 //   3. limit        at most LIMIT characters, tested before the text is decoded.
 //   4. type         a ContentInfo SEQUENCE { contentType, content [0] } with id-signedData.
 //   5. form         SEQUENCE { version, digestAlgorithms SET OF, encapContentInfo SEQUENCE { eContentType, eContent [0] OCTET STRING OPTIONAL },
@@ -135,7 +135,9 @@ function signerVersion(der) {
 export function checkSignedData(held, signedData) {
   const validity = checkValidity(held.request, held.response, held.now, held.settings);
   if (validity.result !== 'valid') return {result: validity.result};
-  const {cms} = held, input = checkCmsInput(Buffer.from(held.document, 'base64'), cms, validity.algo);
+  const {cms} = held, document = heldDocument(held);
+  if (document === null) return {result: 'document-malformed'};
+  const input = checkCmsInput(document, cms, validity.algo);
   if (input.result !== 'cms-consistent') return input;
   if (typeof signedData === 'string' && signedData.length > LIMIT) return {result: 'signed-data-over-limit'};
   const data = readSignedData(signedData, Buffer.from(held.response.cert.certificates[0], 'base64'));

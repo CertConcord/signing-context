@@ -45,7 +45,7 @@ function selectedRetention(attestations, request) {
     validRetention(matches[0].retention) ? matches[0].retention : null;
 }
 
-function sameInput(bound, request) {
+export function sameInput(bound, request) {
   if (bound.rpId !== request.rpId || bound.credentialId !== request.credentialId ||
       bound.keyHandle !== request.keyHandle || bound.tbs !== request.tbs ||
       Object.hasOwn(bound, 'args') !== Object.hasOwn(request, 'args')) return false;

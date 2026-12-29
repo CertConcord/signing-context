@@ -38,6 +38,10 @@ export const digests = new Map([
   ['2.16.840.1.101.3.4.2.12', {name: 'shake256', strength: 3, options: {outputLength: 64}}]
 ]);
 const base64 = s => typeof s === 'string' && Buffer.from(s, 'base64').toString('base64') === s;
+// The octets of the document that a client holds, or null when it is no string in canonical base64. An empty document is one. Each check that takes a held
+// state reads the document with this function, after the check of the validity or of the chain and before the check of the cms input, and gives
+// document-malformed for null: a decoder that skips a character would let the check pass for other text than the caller holds.
+export const heldDocument = held => base64(held.document) ? Buffer.from(held.document, 'base64') : null;
 const identifier = s => typeof s === 'string' && /^[0-2](\.(0|[1-9]\d*))+$/.test(s);
 const body = (der, node) => der.subarray(node.start, node.end);
 

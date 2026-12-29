@@ -1,6 +1,6 @@
 import {checkAlgorithmProtection} from './algorithmprotection.mjs';
 import {parseCertificate} from './certkey.mjs';
-import {checkCmsInput} from './cms.mjs';
+import {checkCmsInput, heldDocument} from './cms.mjs';
 import {Malformed, dotted, integerContent, tlv} from './der.mjs';
 import {SKI, kids, subjectKeyIdValue} from './extensions.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
@@ -11,7 +11,7 @@ import {checkValidity} from './validity.mjs';
 // held state of signresult.mjs with the member cms of cms.mjs. The client calls this before it puts the SignerInfo into a SignedData; of the other checks
 // only signeddata.mjs calls it. The rules, in this order:
 //   1. validity     checkValidity of the held state.
-//   2. input        checkCmsInput; a held state without cms is refused there.
+//   2. input        document-malformed of heldDocument, then checkCmsInput; a held state without cms is refused there.
 //   3. form         SEQUENCE { version INTEGER, sid SEQUENCE { issuer SEQUENCE, serialNumber INTEGER } or a primitive [0], digestAlgorithm,
 //                   signedAttrs [0] OPTIONAL, signatureAlgorithm, signature OCTET STRING, unsignedAttrs [1] OPTIONAL }, with nothing after it.
 //                   Section 5.3 needs DER for signedAttrs alone; that the lengths of all these elements are DER is a rule of this profile. unsignedAttrs is
@@ -91,7 +91,8 @@ function namesCertificate(sid, certificate) {
 export function checkSignerInfo(held, signerInfo) {
   const validity = checkValidity(held.request, held.response, held.now, held.settings);
   if (validity.result !== 'valid') return {result: validity.result};
-  const {algo, publicKey} = validity, {cms} = held, document = Buffer.from(held.document, 'base64');
+  const {algo, publicKey} = validity, {cms} = held, document = heldDocument(held);
+  if (document === null) return {result: 'document-malformed'};
   const input = checkCmsInput(document, cms, algo);
   if (input.result !== 'cms-consistent') return input;
   const info = readSignerInfo(signerInfo), certificate = Buffer.from(held.response.cert.certificates[0], 'base64');

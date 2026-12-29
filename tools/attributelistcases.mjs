@@ -19,7 +19,7 @@ export function attributeListCall(docs) {
   };
 }
 
-export function replayAttributeListCases(doc, docs) {
+export function replayAttributeListCases(doc, docs, more) {
   const ids = new Set(), inputs = new Set(), seen = new Set(), run = attributeListCall(docs);
   for (const c of doc.cases) {
     const {id, rule, expect, ...input} = c, key = JSON.stringify(input);
@@ -32,6 +32,13 @@ export function replayAttributeListCases(doc, docs) {
     assert.equal(attributeListResults.has(got.result), rule === 'absent' || Object.hasOwn(got, 'attributes'), id);
     seen.add(got.result);
   }
+  // attribute-list-order-cases.json: the validity check comes before the check of the cms input, and more than two occurrences are counted.
+  for (const c of more.cases) {
+    assert(!ids.has(c.id), c.id);
+    ids.add(c.id);
+    assert.deepEqual(run(c), c.expect, c.id);
+  }
+  assert.equal(more.cases.length, 2);
   // The replay does not drop what is not hexadecimal, and it takes a text only. An empty one goes to the check.
   const first = doc.cases[0], text = first.document;
   for (const document of [text + '0', text + 'zz', text + ' ', [text], undefined]) assert.throws(() => run({...first, document}), {message: 'document'});

@@ -25,7 +25,7 @@ const externalMuLength = 64;
 // RSA and RSA-PSS are a named external exception for an external QTSP signer. They are
 // admitted only while trusted state time, in seconds, is strictly before the configured deadline.
 export function rsaExceptionOpen(policy) {
-  return Number.isSafeInteger(policy?.stateTime) &&
+  return Number.isSafeInteger(policy?.stateTime) && policy.stateTime >= 0 &&
     Number.isSafeInteger(policy?.rsaExceptionDeadline) && policy.rsaExceptionDeadline > 0 &&
     policy.stateTime < policy.rsaExceptionDeadline;
 }

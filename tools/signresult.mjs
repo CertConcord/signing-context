@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {algorithmProtectionResults, checkAlgorithmProtection} from './algorithmprotection.mjs';
 import {certifiedKey} from './certkey.mjs';
-import {checkCmsInput} from './cms.mjs';
+import {checkCmsInput, heldDocument} from './cms.mjs';
 import {externalMu, parameterSets, verifyPure} from './mu.mjs';
 import {validClientId} from './replay.mjs';
 import {isObject} from './serviceinfo.mjs';
@@ -14,7 +14,8 @@ import {checkValidity} from './validity.mjs';
 // of its validity check before submission, and the document bytes. A credentials/info response read later replaces none
 // of them, and a signature that arrives after notAfter is not refused by this check. The checks run in this order:
 //   1. held state   selection, certified key and validity before submission (checkValidity); results pass through.
-//                   Then, when held.cms is there, the document is what CMS has ML-DSA sign (checkCmsInput of cms.mjs); results pass through.
+//                   Then the held document is a string in canonical base64 (heldDocument of cms.mjs), or the result is
+//                   document-malformed. Then, when held.cms is there, the document is what CMS has ML-DSA sign (checkCmsInput of cms.mjs); results pass through.
 //   2. request      hashes is one entry equal to the external μ of the held document under the selected key with the
 //                   empty context (RFC 9881 Appendix D).
 //   3. algorithm    signAlgo is the algorithm of the selected key, and hashAlgorithmOID and signAlgoParams are absent.
@@ -184,7 +185,8 @@ function heldRequest(held, signRequest) {
   const v = checkValidity(held.request, held.response, held.now, held.settings);
   if (v.result !== 'valid') return {result: v.result};
   const set = parameterSets.get(v.algo);
-  const document = Buffer.from(held.document, 'base64');
+  const document = heldDocument(held);
+  if (document === null) return {result: 'document-malformed'};
   if (Object.hasOwn(held, 'cms')) {
     const {result} = checkCmsInput(document, held.cms, v.algo);
     if (result !== 'cms-consistent') return {result};
