@@ -31,9 +31,15 @@ export function replaySigningTimeCases(doc, docs) {
     inputs.add(key);
     const got = run(c);
     assert.deepEqual(got, expect, id);
-    // A report of its own, or the result of an earlier check.
-    assert.equal(signingTimeResults.has(got.result), rule !== 'earlier', id);
+    // A report of its own, or the result of an earlier check. The check of the cms input refuses a content that has the form of signed attributes.
+    const refused = got.result === 'cms-content-signed-attributes';
+    assert.equal(signingTimeResults.has(got.result), !refused && rule !== 'earlier', id);
     seen.add(got.result);
+    if (!refused) continue;
+    // The same case with a content of another form keeps the result that it had.
+    const text = Buffer.from('A content that is text.'), again = run({...c, document: text.toString('hex'), cms: {...c.cms, content: text.toString('base64')}});
+    assert.deepEqual(again, {result: 'signing-time-absent'}, id);
+    seen.add(again.result);
   }
   // The replay does not drop what is not hexadecimal, and it takes a text only. An empty one goes to the check.
   const first = doc.cases[0], text = first.document;

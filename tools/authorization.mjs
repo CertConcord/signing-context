@@ -136,7 +136,10 @@ const results = ['authorized', 'authorization-pending', 'authorization-malformed
   'request-malformed', 'time-unavailable', 'usable', 'authorization-credential-mismatch', 'authorization-hash-mismatch', 'authorization-expired'];
 
 // The result of the last exchange of one authorization. A 202 before it moves the start of the lifetime.
+export const isSendingTime = t => Number.isSafeInteger(t) && t >= 0;
 export function runFlow(exchanges) {
+  // Every sending time is checked before the first comparison, so that a later exchange cannot hide one that is no time.
+  if (!exchanges.every(x => isSendingTime(x.sentAt))) return {result: 'time-unavailable'};
   let pendingSentAt, last;
   for (const {method, sentAt, reply} of exchanges) {
     last = readAuthorization({method, sentAt, pendingSentAt}, reply);

@@ -118,12 +118,16 @@ export function replayTwoClockCases(file, doc) {
   }
   assert(Object.keys(lostAnswers).every(id => ids.has(id)), 'lost answers');
   for (const [rule, n] of Object.entries(rules)) assert.equal(doc.cases.filter(c => c.rule === rule).length, n, rule);
-  // The longest signature that has a length of two octets, and the next one in its canonical encoding, with a length of four, and with a length that does not fit.
+  // The longest signature that the browser reads, and the next one with a length of four octets and with a length of two that does not hold it.
   const op = Buffer.alloc(16, 1), read = n => readAnswer(signatureAnswer(Buffer.alloc(n, 1), op), op);
   const four = Buffer.concat([Buffer.from([0xa2, 0x06, 0x5a, 0, 1, 0, 0]), Buffer.alloc(0x10000, 1), Buffer.from([0x09, 0x50]), op]);
   assert.equal(read(0xffff).sig.length, 0xffff);
   assert.equal(readAnswer(four, op), null);
   assert.equal(read(0x10000), null);
+  assert.equal(readAnswer(Buffer.concat([Buffer.from([0xa2, 0x06, 0x59, 0, 0]), four.subarray(7)]), op), null);
+  // The authenticator writes the canonical encoding at this length too, with the octets of the length in their order.
+  assert(signatureAnswer(Buffer.alloc(0x10000, 1), op).equals(four));
+  assert.deepEqual([...signatureAnswer(Buffer.alloc(0x1020304), op).subarray(2, 7)], [0x5a, 1, 2, 3, 4]);
   // The authenticator looks for a tombstone before it compares the input. The browser treats both answers in the same way, so no case shows it.
   const authenticator = new Authenticator(1, key);
   authenticator.sign(op, doc.baseRequest);
@@ -167,6 +171,18 @@ export function replayTwoClockCases(file, doc) {
   assert.deepEqual(both.sign(op, doc.baseRequest), errorAnswer(9));
   assert.deepEqual(both.sign(op, doc.baseRequest), errorAnswer(9));
   assert.equal(both.keyUses, 1);
+  // A deadline that is reached when the call returns counts before what the call gave.
+  for (const give of [() => {throw new Error('key');}, () => Buffer.alloc(0), () => 'text']) {
+    const late = new Authenticator(1, () => {late.clock.observe(1); return give();});
+    assert.deepEqual(late.sign(op, doc.baseRequest), errorAnswer(9));
+  }
+  // What the first dispatch and a retry give the authenticator are copies.
+  const sent = [], mark = id => {sent.push(id); id.fill(3); return null;}, answers = [errorAnswer(9)];
+  const twice = new Browser(100, {check: () => answers[0], sign: (id, r) => {r.tbs = 'changed'; return mark(id);}, status: (id, r) => {r.keyHandle = 'changed'; return mark(id);}});
+  twice.reserve(Buffer.alloc(16, 2), 'https://rp.example', doc.baseRequest);
+  for (const challenge of [Buffer.alloc(16, 2), Buffer.alloc(16, 4)]) twice.ceremony('sign', {op: Buffer.alloc(16, 2), origin: 'https://rp.example', challenge, request: doc.baseRequest});
+  const [kept] = [...twice.records.values()];
+  assert.deepEqual([sent.length, kept.op[0], kept.request.tbs, kept.request.keyHandle], [2, 2, doc.baseRequest.tbs, doc.baseRequest.keyHandle]);
   // The authenticator gets copies of a reservation.
   const spoil = id => {id.fill(3); return null;};
   const asking = new Browser(100, {check: (id, r) => {spoil(id); r.tbs = 'changed'; return errorAnswer(9);}, sign: spoil, status: spoil});

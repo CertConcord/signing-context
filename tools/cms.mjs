@@ -7,12 +7,14 @@ import {signingTime} from './validity.mjs';
 // The document bytes of a signature that the client will put into a CMS SignedData with ML-DSA (RFC 9882). The client opts in with the member cms of
 // its held state: content is the value of the eContent OCTET STRING in base64, contentType the eContentType, digestAlgorithm the identifier in the
 // SignerInfo, each identifier in dotted form, and signedAttributes says whether the SignerInfo has signedAttrs. Other members are not read. Without
-// cms nothing here runs, and a document that looks like signed attributes is not found. The rules, in this order:
+// cms nothing here runs, and a document that has the form of signed attributes is not found. The rules, in this order:
 //   1. input        the four members have these forms. The digestAlgorithm has no parameters here; RFC 9882 section 3.3 omits them for SHA-512 and SHAKE256.
 //   Without signed attributes:
 //   2. contentType  id-data, because another content type needs signed attributes (RFC 5652 section 5.3).
 //   3. digest       SHA-512 (RFC 9882 section 3.3).
 //   4. document     the content itself, without the tag and length of the OCTET STRING (RFC 9882 section 3.2).
+//   5. form         the content does not have the form of signed attributes, or the signature would also fit a SignerInfo that has them. This is a rule of
+//                   this profile; it follows section 5.2 of draft-ietf-lamps-cms-euf-cma-signeddata-03, which is no RFC and says MAY.
 //   With signed attributes:
 //   2. digest       one that RFC 9882 table 1 lists for the parameter set. There a verifier MAY refuse another one; that this client does is a rule of
 //                   this profile.
@@ -61,6 +63,28 @@ export function signedAttributes(document) {
   }
 }
 
+// Whether a content has the form of SignedAttributes: one SET with nothing after it and at least one member, and each member a SEQUENCE of exactly an
+// OBJECT IDENTIFIER and a SET. Lengths are definite and minimal and have up to four octets. Nothing inside an identifier or a value is read, and the order
+// is not judged. signedAttributes above judges attributes that the client signs; each of its refusals would let a content pass here.
+function hasAttributeForm(content) {
+  const at = (off, end) => tlv(content, off, end, 4);
+  try {
+    const set = at(0, content.length);
+    if (set.tag !== 0x31 || set.next !== content.length || set.start === set.end) return false;
+    for (let off = set.start; off < set.end;) {
+      const member = at(off, set.end);
+      if (member.tag !== 0x30) return false;
+      const type = at(member.start, member.end), values = at(type.next, member.end);
+      if (type.tag !== 0x06 || values.tag !== 0x31 || values.next !== member.end) return false;
+      off = member.next;
+    }
+    return true;
+  } catch (e) {
+    if (e instanceof Malformed) return false;
+    throw e;
+  }
+}
+
 // algo is the ML-DSA identifier of the selected key.
 export function checkCmsInput(document, cms, algo) {
   if (!isObject(cms) || !base64(cms.content) || !identifier(cms.contentType) || !identifier(cms.digestAlgorithm) || typeof cms.signedAttributes !== 'boolean') return {result: 'cms-input-invalid'};
@@ -69,6 +93,7 @@ export function checkCmsInput(document, cms, algo) {
     if (contentType !== DATA) return {result: 'signed-attributes-required'};
     if (digestAlgorithm !== SHA_512) return {result: 'cms-digest-not-sha-512'};
     if (!document.equals(content)) return {result: 'cms-content-mismatch'};
+    if (hasAttributeForm(content)) return {result: 'cms-content-signed-attributes'};
     return {result: 'cms-consistent'};
   }
   const digest = digests.get(digestAlgorithm);

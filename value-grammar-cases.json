@@ -1,0 +1,362 @@
+{
+ "description": "Vectors for values that were accepted outside what their rule or grammar allows.",
+ "note": "state has the form of the cases of cases.json and is replayed with its base values. issuer holds the server input of serverFault. answer holds a case of oauth-answer-cases.json named answer-code with its code or error replaced. cases holds the sid member that replaces the one of the case plain-issuer of signer-info-cases.json.",
+ "state": [
+  {
+   "id": "default-period-above-the-maximum-that-is-no-integer",
+   "capabilityPatch": {
+    "defaultValidityPeriod": 60000.5,
+    "maxValidityPeriod": 60000
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "unsupported"
+    }
+   ],
+   "invocations": 0
+  },
+  {
+   "id": "default-period-above-the-maximum-beyond-the-safe-integers",
+   "capabilityPatch": {
+    "defaultValidityPeriod": 9007199254740992,
+    "maxValidityPeriod": 60000
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "unsupported"
+    }
+   ],
+   "invocations": 0
+  },
+  {
+   "id": "default-period-equal-to-the-maximum",
+   "capabilityPatch": {
+    "defaultValidityPeriod": 60000,
+    "maxValidityPeriod": 60000
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "reserved"
+    }
+   ],
+   "invocations": 0
+  },
+  {
+   "id": "default-period-written-above-the-largest-number",
+   "capabilityPatch": {
+    "defaultValidityPeriod": 1e999,
+    "maxValidityPeriod": 60000
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "unsupported"
+    }
+   ],
+   "invocations": 0
+  },
+  {
+   "id": "default-period-that-is-a-text-is-not-compared",
+   "capabilityPatch": {
+    "defaultValidityPeriod": "70000",
+    "maxValidityPeriod": 60000
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "reserved"
+    }
+   ],
+   "invocations": 0
+  },
+  {
+   "id": "default-period-that-is-no-integer-without-a-maximum",
+   "capabilityPatch": {
+    "defaultValidityPeriod": 60000.5
+   },
+   "steps": [
+    {
+     "action": "submit",
+     "requestPatch": {
+      "validity_period": 60000
+     },
+     "expect": "reserved"
+    }
+   ],
+   "invocations": 0
+  }
+ ],
+ "issuer": [
+  {
+   "id": "issuer-with-a-percent-sign-before-letters-that-are-no-digits",
+   "server": {
+    "issuer": "https://as.example/%zz",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-one-hexadecimal-digit",
+   "server": {
+    "issuer": "https://as.example/%4",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-that-ends-with-a-percent-sign",
+   "server": {
+    "issuer": "https://as.example/a%",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-bad-escape-after-a-good-one",
+   "server": {
+    "issuer": "https://as.example/%41%g1",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-percent-escapes",
+   "server": {
+    "issuer": "https://as.example/%41%af%AF",
+    "issSupported": true
+   },
+   "expect": null
+  },
+  {
+   "id": "issuer-with-a-quotation-mark",
+   "server": {
+    "issuer": "https://as.example/a\"b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-less-than-sign",
+   "server": {
+    "issuer": "https://as.example/a<b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-greater-than-sign",
+   "server": {
+    "issuer": "https://as.example/a>b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-backslash",
+   "server": {
+    "issuer": "https://as.example/a\\b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-caret",
+   "server": {
+    "issuer": "https://as.example/a^b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-grave-accent",
+   "server": {
+    "issuer": "https://as.example/a`b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-an-opening-brace",
+   "server": {
+    "issuer": "https://as.example/a{b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-vertical-line",
+   "server": {
+    "issuer": "https://as.example/a|b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-closing-brace",
+   "server": {
+    "issuer": "https://as.example/a}b",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-with-a-host-in-brackets",
+   "server": {
+    "issuer": "https://[2001:db8::1]/a",
+    "issSupported": true
+   },
+   "expect": null
+  },
+  {
+   "id": "issuer-whose-host-starts-outside-ascii",
+   "server": {
+    "issuer": "https://\u00e9.example",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-whose-host-starts-with-a-tab",
+   "server": {
+    "issuer": "https://\tas.example",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  },
+  {
+   "id": "issuer-without-a-host",
+   "server": {
+    "issuer": "https://",
+    "issSupported": true
+   },
+   "expect": "authorization-server-invalid"
+  }
+ ],
+ "answer": [
+  {
+   "id": "code-outside-ascii",
+   "name": "code",
+   "value": "\u00e9",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "code-with-a-line-feed",
+   "name": "code",
+   "value": "a\nb",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "code-with-a-delete-character",
+   "name": "code",
+   "value": "a\u007f",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "code-of-the-ends-of-the-range",
+   "name": "code",
+   "value": " ~\"\\",
+   "expect": "code-received"
+  },
+  {
+   "id": "error-with-a-quotation-mark",
+   "name": "error",
+   "value": "bad\"error",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "error-with-a-backslash",
+   "name": "error",
+   "value": "bad\\error",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "error-outside-ascii",
+   "name": "error",
+   "value": "\u00e9",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "error-with-a-line-feed",
+   "name": "error",
+   "value": "a\nb",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "error-with-a-delete-character",
+   "name": "error",
+   "value": "a\u007f",
+   "expect": "authorization-answer-invalid"
+  },
+  {
+   "id": "error-of-the-ends-of-the-ranges",
+   "name": "error",
+   "value": " !#[]~",
+   "expect": "authorization-refused"
+  }
+ ],
+ "cases": [
+  {
+   "id": "issuer-name-with-a-truncated-element",
+   "sid": "300730023101020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-an-octet-after-its-element",
+   "sid": "3012300d310a300806035504030c014100020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-a-truncated-value",
+   "sid": "3011300c310a300806035504030c0241020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-a-truncated-second-member",
+   "sid": "3013300e310a300806035504030c01413101020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-an-empty-member",
+   "sid": "3013300e310a300806035504030c01413100020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-an-attribute-without-a-value",
+   "sid": "300e3009310730050603550403020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-a-constructed-string",
+   "sid": "3013300e310c300a06035504032c030c0141020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-with-members-out-of-order",
+   "sid": "301b30163114300806035504030c0142300806035504030c0141020101",
+   "expect": "signer-info-malformed"
+  },
+  {
+   "id": "issuer-name-that-is-another-and-well-formed",
+   "sid": "3011300c310a300806035504030c0141020101",
+   "expect": "signer-identifier-mismatch"
+  }
+ ]
+}

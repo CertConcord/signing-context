@@ -31,9 +31,9 @@ function supportFault(info, server) {
   }
   const list = info.oauth2Servers;
   if (Array.isArray(list) && list.length > 0 && list.every(isObject)) {
-    if (!list.every(x => isBoolean(rar(x)))) return malformed;
-    const named = server === undefined || serverFault(server) ? [] : list.filter(x => x.issuerIdentifier === server.issuer);
-    if (!(named.length === 1 ? named : list).some(rar)) return unsupported;
+    const named = server === undefined || serverFault(server) ? [] : list.filter(x => x.issuerIdentifier === server.issuer), counted = named.length === 1 ? named : list;
+    if (!counted.every(x => isBoolean(rar(x)))) return malformed;
+    if (!counted.some(rar)) return unsupported;
   }
   if (!Object.hasOwn(info, 'supportedHashTypes')) return null;
   const types = info.supportedHashTypes;

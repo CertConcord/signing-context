@@ -55,7 +55,7 @@ function readPoll(held, signRequest, clientIdLookup, {request, reply}) {
     if (Object.hasOwn(request, 'clientData') && typeof request.clientData !== 'string' || clientForm && Object.hasOwn(request, 'userID')) return {result: 'poll-request-invalid'};
     if (clientForm && clientIdLookup !== true) return {result: 'poll-request-mismatch'};
   }
-  const got = acceptPoll(held, signRequest, {requestID: request?.requestID, status: reply?.status, body: reply?.body});
+  const got = acceptPoll(held, signRequest, {requestID: request?.requestID, status: reply?.status, get body() {return reply?.body;}});
   return got.result === 'poll-status-invalid' && reply === null ? {result: 'response-lost'} : got;
 }
 
@@ -96,6 +96,7 @@ export function replayOutcomeCases(doc, resultDoc, serviceDoc, certKeyDoc, ekuDo
         members(x.request, k => !['requestID', 'clientData'].includes(k));
         members(x.reply, k => !['status', 'body'].includes(k));
         if (x.reply?.status !== 200) members(x.reply?.body, () => true);
+        if (typeof x.reply === 'object' && x.reply !== null && x.reply.status !== 200) Object.defineProperty(x.reply, 'body', {configurable: true, enumerable: true, get() {throw new Error('body read');}});
       }
     }
     let got;

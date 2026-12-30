@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
-import {checkAuthorizationRequest, checkAuthorizationUse} from './authorization.mjs';
+import {isSendingTime, checkAuthorizationRequest, checkAuthorizationUse} from './authorization.mjs';
 import {readCredentialInfo, readServiceInfo} from './discovery.mjs';
 import {infoFault} from './issuer.mjs';
 import {checkTokenUse, readAuthorizationAnswer, readTokenReply} from './oauthanswer.mjs';
@@ -86,7 +86,20 @@ const explicitForm = o => Array.isArray(o?.exchanges) && o.exchanges[0]?.method 
 // Whether two signing requests have the same members with the same values. The order of members does not count, an absent member is
 // not the same as one with its default value, and SAD is left out and not read, because a renewal changes it.
 const compared = request => Object.keys(request).filter(k => k !== 'SAD');
-const isRepeated = (a, b) => compared(a).length === compared(b).length && compared(a).every(k => Object.hasOwn(b, k) && isDeepStrictEqual(a[k], b[k]));
+// Parsed JSON is compared with a stack of its own, so that no depth of nesting ends the check.
+function sameValue(a, b) {
+  const todo = [[a, b]];
+  while (todo.length > 0) {
+    const [x, y] = todo.pop();
+    if (Object.is(x, y)) continue;
+    if (x === null || y === null || typeof x !== 'object' || typeof y !== 'object' || Array.isArray(x) !== Array.isArray(y)) return false;
+    const keys = Object.keys(x);
+    if (keys.length !== Object.keys(y).length || !keys.every(k => Object.hasOwn(y, k))) return false;
+    for (const k of keys) todo.push([x[k], y[k]]);
+  }
+  return true;
+}
+export const isRepeated = (a, b) => compared(a).length === compared(b).length && compared(a).every(k => Object.hasOwn(b, k) && sameValue(a[k], b[k]));
 
 // The result of the check of the use, or authorization-revoked or authorization-used. No reply to an earlier request is asked for: none shows that the
 // service did not sign.
@@ -141,7 +154,7 @@ export function checkSubmission(record, now) {
       return fault ? {result: fault} : readAuthorizationAnswer(asked(), oauth2code.answer, server);
     }],
     ['token-request', 'requestable', () => checkTokenRequest(asked(), oauth2code.answer, oauth2code.tokenRequest, server)],
-    ['token-reply', 'authorized', () => oauth2code.sentAt > now || usesPush && oauth2code.sentAt < pushed.authorizeSentAt ? {result: 'time-unavailable'} : readTokenReply({parameters: asked(), sentAt: oauth2code.sentAt}, oauth2code.reply)],
+    ['token-reply', 'authorized', () => isSendingTime(oauth2code.sentAt) && (oauth2code.sentAt > now || usesPush && isSendingTime(pushed.authorizeSentAt) && oauth2code.sentAt < pushed.authorizeSentAt) ? {result: 'time-unavailable'} : readTokenReply({parameters: asked(), sentAt: oauth2code.sentAt}, oauth2code.reply)],
     ['authorization-use', 'usable', () => unused(checkTokenUse({parameters: asked(), expiresAt}, signRequest, now), record, now)],
     ['signing-authorization', 'carried', () => ({result: carriedAuthorization(record, oauth2code.reply.body.access_token, clientIdLookup === true && signRequest.operationMode === 'A')})]
   ] : [
@@ -172,7 +185,7 @@ export function alone(record, now) {
   const p = o?.pushed, sent = () => p ? authorizationParameters(p.parameters) : o.parameters;
   // Two functions in one step: the second runs after the first has passed.
   const both = (got, parameters) => got.result !== 'requestable' ? got : {result: checkServerSupport(record.serviceReply.body, parameters, o.server).result.replace(/^supported$/, 'requestable')};
-  const authorized = () => o ? o.sentAt > now || p && o.sentAt < p.authorizeSentAt ? {result: 'time-unavailable'} : readTokenReply({parameters: sent(), sentAt: o.sentAt}, o.reply) : runAuthorization(e.exchanges, s, now);
+  const authorized = () => o ? isSendingTime(o.sentAt) && (o.sentAt > now || p && isSendingTime(p.authorizeSentAt) && o.sentAt < p.authorizeSentAt) ? {result: 'time-unavailable'} : readTokenReply({parameters: sent(), sentAt: o.sentAt}, o.reply) : runAuthorization(e.exchanges, s, now);
   return new Map([
     ['credential-info', ['selected', () => readCredentialInfo(q, infoReply, record.settings)]],
     ['validity', ['valid', () => checkValidity(q, body, now, record.settings)]],

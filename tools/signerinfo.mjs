@@ -1,7 +1,7 @@
 import {checkAlgorithmProtection} from './algorithmprotection.mjs';
 import {parseCertificate} from './certkey.mjs';
 import {checkCmsInput, heldDocument} from './cms.mjs';
-import {Malformed, dotted, integerContent, tlv} from './der.mjs';
+import {Malformed, dotted, element, integerContent, name, tlv} from './der.mjs';
 import {SKI, kids, subjectKeyIdValue} from './extensions.mjs';
 import {parameterSets, verifyPure} from './mu.mjs';
 import {checkSigningCertificate} from './signingcert.mjs';
@@ -12,6 +12,8 @@ import {checkValidity} from './validity.mjs';
 // only signeddata.mjs calls it. The rules, in this order:
 //   1. validity     checkValidity of the held state.
 //   2. input        document-malformed of heldDocument, then checkCmsInput; a held state without cms is refused there.
+//   2a. returned signature   the optional third argument comes from the accepted reply, outside the held state. If given, even as undefined, it must be
+//                   canonical standard base64 text of at least one octet, or the result is returned-signature-malformed.
 //   3. form         SEQUENCE { version INTEGER, sid SEQUENCE { issuer SEQUENCE, serialNumber INTEGER } or a primitive [0], digestAlgorithm,
 //                   signedAttrs [0] OPTIONAL, signatureAlgorithm, signature OCTET STRING, unsignedAttrs [1] OPTIONAL }, with nothing after it.
 //                   Section 5.3 needs DER for signedAttrs alone; that the lengths of all these elements are DER is a rule of this profile. unsignedAttrs is
@@ -22,8 +24,10 @@ import {checkValidity} from './validity.mjs';
 //                   has to write SHA-512 there (RFC 9882 section 3.3).
 //   7. attributes   there exactly when cms states them, and with the tag SET OF in place of [0] the document that was signed (section 5.4).
 //   8. signature algorithm   the one of the selected key, without parameters (RFC 9882 section 3.3).
-//   9. signature    verifies over the document with the empty context. It need not be the octets that the service returned.
-//   10. signing certificate and 11. algorithm protection   as in signresult.mjs, after the signature.
+//   9. signature    verifies over the document with the empty context, or the result is signature-invalid.
+//   9a. comparison  if given, the returned signature must have the same octets as the verified signature, or the result is signature-not-the-returned-one.
+//   10. signing certificate and 11. algorithm protection   as in signresult.mjs, after the comparison.
+// A consistent result has returnedSignature, compared when the argument was given and not-compared when it was left out.
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const body = (der, node) => der.subarray(node.start, node.end);
 
@@ -41,7 +45,11 @@ function signer(der, node) {
   const p = kids(der, node);
   need(p[0]?.tag === 0x30, 'issuer');
   need(p[1]?.tag === 0x02, 'serialNumber');
+  integerContent(body(der, p[1]));
   need(p.length <= 2, 'IssuerAndSerialNumber');
+  // The Name is compared as octets, so its form is read first, as that of a Name in a certificate is.
+  element(der, p[0]);
+  name(der, p[0]);
   return {issuer: der.subarray(p[0].off, p[0].end), serialNumber: body(der, p[1])};
 }
 
@@ -88,13 +96,22 @@ function namesCertificate(sid, certificate) {
   return sid.issuer.equals(certificate.subarray(issuer.off, issuer.end)) && sid.serialNumber.equals(serialNumber);
 }
 
-export function checkSignerInfo(held, signerInfo) {
+// The octets of a returned signature, or null for a malformed argument.
+export function readReturnedSignature(text) {
+  if (typeof text !== 'string' || text.length === 0) return null;
+  const signature = Buffer.from(text, 'base64');
+  return signature.toString('base64') === text ? signature : null;
+}
+
+export function checkSignerInfo(held, signerInfo, ...returned) {
   const validity = checkValidity(held.request, held.response, held.now, held.settings);
   if (validity.result !== 'valid') return {result: validity.result};
   const {algo, publicKey} = validity, {cms} = held, document = heldDocument(held);
   if (document === null) return {result: 'document-malformed'};
   const input = checkCmsInput(document, cms, algo);
   if (input.result !== 'cms-consistent') return input;
+  const signature = returned.length ? readReturnedSignature(returned[0]) : null;
+  if (returned.length && signature === null) return {result: 'returned-signature-malformed'};
   const info = readSignerInfo(signerInfo), certificate = Buffer.from(held.response.cert.certificates[0], 'base64');
   if (info === null) return {result: 'signer-info-malformed'};
   if (!info.version.equals(Buffer.from([info.sid.keyIdentifier ? 3 : 1]))) return {result: 'signer-version-mismatch'};
@@ -107,9 +124,10 @@ export function checkSignerInfo(held, signerInfo) {
   if (info.algorithm.identifier !== algo) return {result: 'signer-signature-mismatch'};
   if (info.algorithm.parameters) return {result: 'signer-signature-parameters'};
   if (!verifyPure(parameterSets.get(algo), publicKey, document, info.signature)) return {result: 'signature-invalid'};
+  if (signature !== null && !info.signature.equals(signature)) return {result: 'signature-not-the-returned-one'};
   const checked = checkSigningCertificate(document, cms, certificate);
   if (checked.result !== 'signing-certificate-consistent') return checked;
   const protection = checkAlgorithmProtection(document, cms, algo);
   if (protection.result !== 'algorithm-protection-consistent') return protection;
-  return {result: 'signer-info-consistent'};
+  return {result: 'signer-info-consistent', returnedSignature: signature === null ? 'not-compared' : 'compared'};
 }

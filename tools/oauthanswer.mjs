@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {expiryOf, readLifetime} from './authorization.mjs';
 import {issuerFault, serverFault} from './issuer.mjs';
-import {credentialEntry, entryHash, pairsOf, readOAuthRequest, requestMismatch, unread} from './oauthrequest.mjs';
+import {credentialEntry, entryHash, pairsOf, readOAuthRequest, readSentRequest, requestMismatch, unread} from './oauthrequest.mjs';
 import {isObject} from './serviceinfo.mjs';
 import {httpStatus} from './signresult.mjs';
 
@@ -18,15 +18,17 @@ import {httpStatus} from './signresult.mjs';
 //                 compared before an error is read, because an answer to another request says nothing about this one.
 //   4. iss        with server only: the issuer of the server, or absent when the server is not known to send it; else
 //                 authorization-issuer-mismatch, also for an error, because it does not come from the expected server then.
-//   5. result     exactly one of code and error, a nonempty string. An error gives authorization-refused without its value.
+//   5. result     exactly one of code and error, a nonempty string in the characters of RFC 6749 appendix A. An error gives authorization-refused without its value.
 // An unknown name is ignored, also when it occurs twice, as RFC 6749 section 4.1.2 requires.
 // Without state the answer is not tied to the request here, and without server not to the authorization server.
 const answerNames = ['state', 'code', 'error'], definedNames = [...answerNames, 'error_description', 'error_uri'];
 const nonempty = s => typeof s === 'string' && s.length > 0;
+// RFC 6749 appendix A: code is one or more VSCHAR (A.11), error one or more NQSCHAR (A.7), which leaves out the quotation mark and the backslash.
+const grammar = {code: /^[\x20-\x7e]+$/, error: /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/};
 
 export function readAuthorizationAnswer(parameters, answer, server) {
   if (!pairsOf(parameters, unread)) return {result: 'request-malformed'};
-  const request = readOAuthRequest(parameters);
+  const request = readSentRequest(parameters);
   if (request.fault) return {result: request.fault};
   const invalid = serverFault(server);
   if (invalid) return {result: invalid};
@@ -37,7 +39,8 @@ export function readAuthorizationAnswer(parameters, answer, server) {
   if (has('state') !== (request.state !== undefined) || value('state') !== request.state) return {result: 'authorization-state-mismatch'};
   const foreign = issuerFault(server, names.filter(n => n === 'iss').length, server && value('iss'));
   if (foreign) return {result: foreign};
-  if (has('code') === has('error') || !nonempty(value(has('code') ? 'code' : 'error'))) return {result: 'authorization-answer-invalid'};
+  const kind = has('code') ? 'code' : 'error';
+  if (has('code') === has('error') || !nonempty(value(kind)) || !grammar[kind].test(value(kind))) return {result: 'authorization-answer-invalid'};
   return {result: has('code') ? 'code-received' : 'authorization-refused'};
 }
 
@@ -59,7 +62,7 @@ export function readAuthorizationAnswer(parameters, answer, server) {
 // Authorized does not say that the token is bound to the hash. Without authorization_details nothing in the reply shows it.
 export function readTokenReply(held, reply) {
   if (!isObject(held) || !pairsOf(held.parameters, unread)) return {result: 'request-malformed'};
-  const request = readOAuthRequest(held.parameters);
+  const request = readSentRequest(held.parameters);
   if (request.fault) return {result: request.fault};
   if (!Number.isSafeInteger(held.sentAt) || held.sentAt < 0) return {result: 'time-unavailable'};
   if (reply === null) return {result: 'response-lost'};
@@ -78,7 +81,7 @@ export function readTokenReply(held, reply) {
 // The first rule of step 7 that a parsed authorization_details value breaks, or null.
 export function approvalMismatch(list, request) {
   const entry = credentialEntry(list);
-  if (!entry) return 'authorization-details-invalid';
+  if (!entry || Object.hasOwn(entry, 'signatureQualifier') && typeof entry.signatureQualifier !== 'string') return 'authorization-details-invalid';
   if (!nonempty(entry.credentialID) || entry.credentialID !== request.credentialID) return 'authorization-credential-mismatch';
   if (Object.hasOwn(entry, 'numSignatures') && entry.numSignatures !== 1) return 'authorization-hash-mismatch';
   return request.hash && entryHash(entry)?.equals(request.hash) ? null : 'authorization-hash-mismatch';

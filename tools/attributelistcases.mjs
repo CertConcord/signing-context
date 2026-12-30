@@ -29,8 +29,14 @@ export function replayAttributeListCases(doc, docs, more) {
     const got = run(c);
     assert.deepEqual(got, expect, id);
     // A result of its own is alone when there are no signed attributes and has the report otherwise; the result of an earlier check is alone.
-    assert.equal(attributeListResults.has(got.result), rule === 'absent' || Object.hasOwn(got, 'attributes'), id);
+    // The check of the cms input refuses a content that has the form of signed attributes, and no result of its own follows.
+    assert.equal(attributeListResults.has(got.result), got.result !== 'cms-content-signed-attributes' && (rule === 'absent' || Object.hasOwn(got, 'attributes')), id);
     seen.add(got.result);
+    if (got.result !== 'cms-content-signed-attributes') continue;
+    // The same case with a content of another form keeps the result that it had.
+    const text = Buffer.from('A content that is text.'), again = run({...c, document: text.toString('hex'), cms: {...c.cms, content: text.toString('base64')}});
+    assert.deepEqual(again, {result: 'attributes-absent'}, id);
+    seen.add(again.result);
   }
   // attribute-list-order-cases.json: the validity check comes before the check of the cms input, and more than two occurrences are counted.
   for (const c of more.cases) {

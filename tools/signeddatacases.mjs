@@ -30,12 +30,21 @@ function octets(tree, parts) {
   return tag === '' ? content : element(parseInt(tag, 16), content);
 }
 
-export function signedDataCall(doc, docs) {
+// The source of a case and the value that it gives to the check.
+export function signedDataValue(doc, docs) {
   const plain = x => ({...x, cms: {...x.cms, content: Array.isArray(x.cms.content) ? x.cms.content[0].repeat(x.cms.content[1]) : x.cms.content}});
   const sources = {...docs.signerInfo.sources, ...Object.fromEntries(Object.entries(doc.sources).map(([k, x]) => [k, plain(x)]))};
   return c => {
     const source = sources[c.source], {tree, value, characters} = c.signedData, certificate = Buffer.from(docs.certKey.certificates['rfc9881-c3-' + source.set].der, 'base64');
-    return checkSignedData(heldOf(source, c.held, docs), tree ? octets(tree, pieces(source, certificate)).toString('base64') : characters ? characters[0].repeat(characters[1]) : value);
+    return {source, value: tree ? octets(tree, pieces(source, certificate)).toString('base64') : characters ? characters[0].repeat(characters[1]) : value};
+  };
+}
+
+export function signedDataCall(doc, docs) {
+  const build = signedDataValue(doc, docs);
+  return (c, ...returned) => {
+    const {source, value} = build(c);
+    return checkSignedData(heldOf(source, c.held, docs), value, ...returned);
   };
 }
 
@@ -49,7 +58,7 @@ export function replaySignedDataCases(doc, docs) {
     assert(!inputs.has(key), id + ' has the input of another case');
     inputs.add(key);
     assert.equal(expect === 'signed-data-consistent', report !== undefined, id);
-    assert.deepEqual(run(c), {result: expect, ...report}, `${id} (${rule})`);
+    assert.deepEqual(run(c), {result: expect, ...report, ...(report && {returnedSignature: 'not-compared'})}, `${id} (${rule})`);
   }
   for (const [rule, n] of Object.entries(rules)) assert.equal(doc.cases.filter(c => c.rule === rule).length, n, rule);
   for (const result of results) assert(doc.cases.some(c => c.expect === result), result);

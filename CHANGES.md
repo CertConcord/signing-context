@@ -2,6 +2,65 @@
 
 Changes that a consumer of this component can see, newest first.
 
+## Draft 01: the comparison with the returned signature
+
+- The SignerInfo and SignedData checks take an optional third argument from the accepted signing reply. A given argument that is malformed, `undefined` among them, gives `returned-signature-malformed`, after the results of the validity, the held document and the `cms` input. A signature that verifies but has different octets gives `signature-not-the-returned-one`.
+- Both consistent results now have `returnedSignature`, with `compared` when the signatures matched and `not-compared` when the argument was left out.
+- The new `returned-signature-cases.json` corpus has 47 vectors. It reuses the SignerInfo and SignedData corpora.
+- The check now needs Python 3 as well: a second reader, written in this project from the draft and RFC 5652 alone, judges the form of the values of the two container corpora. It covers the form only: 278 values are judged and 96 are outside.
+- The draft now says that the form step of the SignerInfo check does not judge the members of the signed attributes, which the later checks of the signing certificate and the algorithm protection read from the signed document, that a member of `signerInfos` which is not a SEQUENCE makes the SignedData malformed, and that the digest algorithm has no parameters each time it is in `digestAlgorithms`. No result changes with these sentences. The draft also states the Name form of the issuer, that parameters are not read, the one-octet tag limit and how the characters of the size limit are counted; no result changes with these either.
+
+## Draft 01: the submission time of the exchanges and the format of the signing key object
+
+- A submission time that is no safe integer of 0 or more now gives `time-unavailable` in the check of the exchanges, before any exchange. Before it gave the result of the exchanges or threw, now it is refused.
+- An `att-obj` whose format identifier is not 1 to 32 visible US-ASCII characters without the quotation mark and the backslash now gives `attestation-object-malformed`. Before an object that passed the other checks gave the key, now it is refused.
+- The renewal checks do not read the request of the authorization. A client that calls them directly runs the check of the use of that authorization first.
+- `renewal-cases.json` has one vector more, a whole record that renews a request for two signatures and is refused at `authorization-request`.
+- The new `grant-time-format-cases.json` corpus has 20 vectors. No earlier vector changes its result.
+
+## Draft 01: values outside their rule or grammar
+
+- A default validity period that is a number above the declared maximum now gives `unsupported` also when it is no safe integer. Before it was accepted when the request named its period, now it is refused.
+- An issuer identifier with an incomplete percent escape or a character that RFC 3986 allows nowhere now gives `authorization-server-invalid`, as does one whose host starts with a character outside visible ASCII. Before it was accepted, now it is refused. Where `/info` is read for the server with that identifier, such an input counts as no server, so every entry of `oauth2Servers` counts.
+- A `code` or `error` of the authorization answer with a character outside its grammar in RFC 6749 now gives `authorization-answer-invalid`. Before it gave `code-received` or `authorization-refused`, now the answer is refused.
+- A SignerInfo whose issuer does not have the form of a Name, as that of a certificate is read, now gives `signer-info-malformed`. Before it gave `signer-identifier-mismatch`, or the result of an earlier rule such as `signer-version-mismatch`, now it is read as malformed.
+- The status input counts a credential only as an own enumerable member of the map.
+- The new `value-grammar-cases.json` corpus has 43 vectors. One earlier vector changes: `issuer-first-octet-of-content` of compared-value-cases.json gave `signer-identifier-mismatch` and now gives `signer-info-malformed`.
+
+## Draft 01: the status input of the amendment and vectors for single rules
+
+- New: a check of the status input as the client receives it, against the ceremony, the other two inputs and the list of allowed credentials.
+- The new `guard-cases.json` corpus has 31 vectors: these, and one each for a rule that no earlier vector depended on. No earlier result changes.
+- The draft now says that the host fixture with another origin holds the authenticator alone.
+
+## Draft 01: the ML-DSA signing key of the WebAuthn sign extension
+
+- New: a check that reads the signing public key from the `att-obj` of version 6 of the extension, and a check of a returned signature against the kept key, for ML-DSA only. They do not verify the attestation, the parent assertion or the challenge.
+- The new `previewsign-cases.json` corpus has 112 vectors. No earlier result changes.
+- The draft now says that the 7-SNAPSHOT version of the extension uses the integer of `op` for another input, and that the use of ML-DSA alone differs from a recommendation of ETSI TS 119 312 V2.2.1.
+
+## Draft 01: content that has the form of signed attributes
+
+- Before, the check of the `cms` input accepted, without signed attributes, a content that has the form of signed attributes, and so did every later check that takes it. A verifier can take the same signature for one of a SignerInfo with these attributes. Now the result is `cms-content-signed-attributes`, also for a record of a request that was already sent, at its step `sign-request`. The draft says what stays open in the other direction.
+- The new `content-attribute-cases.json` corpus has 30 vectors.
+- The draft gives new figures for the time to read a large SignedData.
+
+## Draft 01: the length of a very long signature, and two deadlines
+
+- Before, the authenticator of the two-clock model wrote a wrong CBOR length for a signature of 65536 octets or more. Now the length is right. The browser still cannot read such an answer, so no result changes.
+- The draft said that once either clock has reached its deadline the result can no longer be returned. Only the deadline of the browser has this effect. After the one of the authenticator it makes no further answer with the result, and an answer that it made before can still be released, as the paragraph on two clocks already said.
+
+## Draft 01: inputs that the readers accepted or could not read
+
+- Before, a sending time that is no time, between a 202 reply and the result of an authorization, was not seen, and the result was `authorized` or `submittable`. Now it is `time-unavailable`.
+- Before, the check of a repeated signing request ended with an exception for members nested some thousand levels deep, and a poll reply of another status than 200 whose `body` cannot be read did the same. Now both give a result.
+- Before, a SignerInfo serial number that is empty or not minimal gave `signer-identifier-mismatch`, and an algorithm identifier of a private key that is not well formed gave `not-ml-dsa`. Now they are `signer-info-malformed` and `malformed-key`.
+- Before, a granted entry or the entry of a token request whose `signatureQualifier` is not a string was accepted. Now the result is `authorization-details-invalid`.
+- Before, an entry of `oauth2Servers` other than the named one could give `service-info-malformed`. Now only the `supportsRar` of the entry that counts has to be a Boolean.
+- Before, the checks after the authorization request accepted one without its `credentialID`, its `numSignatures` or its one hash, so a pushed reply was `request-pushed` and an answer `code-received`. Now they give `authorization-credential-mismatch` or `authorization-hash-mismatch`.
+- In the two-clock model, a signing key call that returns at or after the deadline now gives `op-unknown` also when it gave no signature, so the browser takes the operation as spent.
+- The new `reader-point-cases.json` corpus has 31 vectors. No earlier vector changes its result.
+
 ## Draft 01: a failed signing call, absent fields and renewals
 
 - Before, the two-clock model kept no record when the signing key call failed, so a repeated request used the key again. It also kept and passed on the buffers of its callers and returned a result that was signed after its deadline. Now the record stands before the call, only a nonempty Buffer is a signature, the values are copies, and the deadline and the time are read again after the call.

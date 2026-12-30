@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {expiryOf, readLifetime, requestMismatch, runFlow} from './authorization.mjs';
+import {isSendingTime, expiryOf, readLifetime, requestMismatch, runFlow} from './authorization.mjs';
 import {isObject} from './serviceinfo.mjs';
 import {httpStatus} from './signresult.mjs';
 
@@ -17,7 +17,8 @@ import {httpStatus} from './signresult.mjs';
 // hashAlgorithmOID and clientData are not read. The request is checked again with its reply, at sentAt, the time when it was sent.
 // Then the reply is read as in readAuthorization, but only status 200 is read, because CSC has no other success here. The new
 // lifetime counts from sentAt. A new SAD that is the same as the old one is accepted: CSC does not say that it differs.
-// The result does not show that the service counts the renewal under the same authorization. No result carries a SAD.
+// The result does not show that the service counts the renewal under the same authorization. No result carries a SAD. The request of the authorization is
+// not given here: a caller checks with checkAuthorizationUse that it can be used for signRequest before it renews.
 export function checkRenewalRequest(authorization, signRequest, request, now) {
   if (!isObject(authorization) || !isObject(signRequest) || !isObject(request)) return {result: 'request-malformed'};
   const mismatch = requestMismatch(request, signRequest);
@@ -51,13 +52,14 @@ export function readRenewal(authorization, signRequest, renewal, reply) {
 // check. granted is the index of the exchange whose reply has the SAD that the client holds at the end.
 export const renewalMethod = 'credentials/extendTransaction';
 export function runAuthorization(exchanges, signRequest, now) {
+  if (!isSendingTime(now)) return {result: 'time-unavailable'};
   const first = exchanges.findIndex(x => x.method === renewalMethod), end = first < 0 ? exchanges.length : first;
-  if (exchanges.some(x => x.sentAt > now)) return {result: 'time-unavailable'};
+  if (exchanges.some(x => isSendingTime(x.sentAt) && x.sentAt > now)) return {result: 'time-unavailable'};
   const last = runFlow(exchanges.slice(0, end));
   if (last.result !== 'authorized') return last;
   let {expiresAt} = last, granted = end - 1;
   for (const [i, {request, sentAt, reply}] of exchanges.slice(end).entries()) {
-    if (!(exchanges[end + i - 1].sentAt <= sentAt)) return {result: 'time-unavailable'};
+    if (!isSendingTime(sentAt) || !(exchanges[end + i - 1].sentAt <= sentAt)) return {result: 'time-unavailable'};
     const got = readRenewal({SAD: exchanges[granted].reply.body.SAD, expiresAt}, signRequest, {request, sentAt}, reply);
     if (got.result === 'authorized') [expiresAt, granted] = [got.expiresAt, end + i];
     else if (got.result !== 'response-lost' && got.result !== 'response-refused') return got;

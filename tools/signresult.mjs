@@ -167,10 +167,11 @@ export function acceptPoll(held, signRequest, poll) {
   if (typeof id !== 'string' || id.length === 0) return {result: 'poll-request-mismatch'};
   const clientForm = id.startsWith('sc1:');
   if (clientForm ? !validClientId(id) || id !== signRequest.clientData : id !== held.responseID) return {result: 'poll-request-mismatch'};
-  const {status, body} = poll;
+  const {status} = poll;
   if (!httpStatus(status)) return {result: 'poll-status-invalid'};
   if (status === 202) return {result: 'response-pending'};
   if (status !== 200) return {result: 'poll-refused', status};
+  const {body} = poll;
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return {result: 'signatures-missing'};
   if (Object.hasOwn(body, 'outcomeState')) {
     const valid = clientForm && outcomeStates.includes(body.outcomeState) && !Object.hasOwn(body, 'signatures');
@@ -309,6 +310,8 @@ export function replayPollCases(doc, resultDoc, certKeyDoc) {
   }
   // Values that JSON cannot write.
   const {held, request, poll} = prepare(doc.cases.find(c => c.expect === 'accepted'));
+  // The body of a reply with another status than 200 is not read, not even as a property.
+  assert.equal(acceptPoll(held, request, {...poll, status: 202, get body() {throw new Error('body read');}}).result, 'response-pending', 'body of status 202');
   for (const status of [NaN, Infinity, new Number(200), 200n]) {
     assert.equal(acceptPoll(held, request, {...poll, status}).result, 'poll-status-invalid', 'not JSON: status');
   }

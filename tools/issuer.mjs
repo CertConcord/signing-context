@@ -2,14 +2,15 @@ import {isObject} from './serviceinfo.mjs';
 
 // The authorization server to which the client sent its oauth2/authorize request, for the check of the iss parameter in the answer
 // (RFC 9207). A client that does not support RFC 9207 gives none, and iss is then ignored. server holds:
-//   issuer        the issuer identifier of that server: an https URL without query and fragment (RFC 9207 section 2).
+//   issuer        the issuer identifier of that server: an https URL without query and fragment (RFC 9207 section 2), in which
+//                 two hexadecimal digits follow every percent sign and no character stands that RFC 3986 allows nowhere (section 2).
 //   issSupported  a Boolean: whether that server is known to send iss, as authorization_response_iss_parameter_supported of its
 //                 metadata (RFC 8414) or a static configuration says.
 // The client answers for both values. No metadata is fetched or checked here.
 export function serverFault(server) {
   if (server === undefined) return null;
-  const valid = isObject(server) && typeof server.issuer === 'string' && /^https:\/\/[^/?#\\][!-~]*$/i.test(server.issuer) &&
-    !/[?#]/.test(server.issuer) && URL.canParse(server.issuer) && typeof server.issSupported === 'boolean';
+  const valid = isObject(server) && typeof server.issuer === 'string' && /^https:\/\/(?![/?#\\])[!-~]+$/i.test(server.issuer) &&
+    !/[?#"<>\\^`{|}]|%(?![0-9a-f]{2})/i.test(server.issuer) && URL.canParse(server.issuer) && typeof server.issSupported === 'boolean';
   return valid ? null : 'authorization-server-invalid';
 }
 

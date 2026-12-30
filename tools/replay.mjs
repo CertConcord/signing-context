@@ -197,7 +197,7 @@ function runCase(corpus, vector) {
     // CSC lets the service policy declare a maximum validity_period; out-of-bounds values are rejected.
     // A default above the declared maximum is an inconsistent policy, also for a request that names its period.
     if (Object.hasOwn(capability, 'maxValidityPeriod') && Number.isSafeInteger(capability.maxValidityPeriod) &&
-        Number.isSafeInteger(capability.defaultValidityPeriod) && capability.defaultValidityPeriod > capability.maxValidityPeriod) return 'unsupported';
+        typeof capability.defaultValidityPeriod === 'number' && capability.defaultValidityPeriod > capability.maxValidityPeriod) return 'unsupported';
     if (Object.hasOwn(capability, 'maxValidityPeriod') &&
         (!Number.isSafeInteger(capability.maxValidityPeriod) || capability.maxValidityPeriod <= 0 ||
          effectiveValidityPeriod > capability.maxValidityPeriod)) return 'unsupported';

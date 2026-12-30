@@ -70,6 +70,13 @@ export function readOAuthRequest(parameters) {
   if (!entry || Object.hasOwn(entry, 'signatureQualifier') && typeof entry.signatureQualifier !== 'string') return {fault: 'authorization-details-invalid'};
   return {useDetails, state, credentialID: entry.credentialID, hash: entry.numSignatures === 1 ? entryHash(entry) : null};
 }
+// The request that was sent, read again by a later check: it must still keep the rules that need no other input, with the same results.
+export function readSentRequest(parameters) {
+  const request = readOAuthRequest(parameters);
+  if (request.fault) return request;
+  if (!nonempty(request.credentialID)) return {fault: 'authorization-credential-mismatch'};
+  return request.hash ? request : {fault: 'authorization-hash-mismatch'};
+}
 // The first rule on the credentialID and the one hash that the request and the signing request break, or null.
 export function requestMismatch(request, signRequest) {
   if (!nonempty(signRequest.credentialID) || request.credentialID !== signRequest.credentialID) return 'authorization-credential-mismatch';

@@ -24,7 +24,7 @@ export function partsOf(source) {
   return parts;
 }
 
-function argument(source, {members, octets, value}) {
+export function argument(source, {members, octets, value}) {
   if (value !== undefined) return value;
   const parts = partsOf(source), join = list => Buffer.concat(list.map(x => typeof x === 'number' ? Buffer.alloc(x) : parts[x] ?? Buffer.from(x, 'hex')));
   return (members ? element(0x30, join(members)) : join(octets)).toString('base64');
@@ -49,7 +49,7 @@ export function heldOf(source, change, docs) {
   return held;
 }
 
-export const signerInfoCall = (doc, docs) => c => checkSignerInfo(heldOf(doc.sources[c.source], c.held, docs), argument(doc.sources[c.source], c.signerInfo));
+export const signerInfoCall = (doc, docs) => (c, ...returned) => checkSignerInfo(heldOf(doc.sources[c.source], c.held, docs), argument(doc.sources[c.source], c.signerInfo), ...returned);
 
 export function replaySignerInfoCases(doc, docs) {
   const ids = new Set(), inputs = new Set(), run = signerInfoCall(doc, docs);

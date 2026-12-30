@@ -1,12 +1,14 @@
 import {checkCmsInput, heldDocument} from './cms.mjs';
 import {Malformed, dotted, integerContent, tlv} from './der.mjs';
-import {algorithm, checkSignerInfo} from './signerinfo.mjs';
+import {algorithm, checkSignerInfo, readReturnedSignature} from './signerinfo.mjs';
 import {checkValidity} from './validity.mjs';
 
 // The SignedData (RFC 5652 section 5.1) that the client assembles around its SignerInfo, as standard base64 of the DER encoding of a ContentInfo, against the
 // held state of signresult.mjs with the member cms of cms.mjs. No other check of this component calls it. The rules, in this order:
 //   1. validity     checkValidity of the held state.
 //   2. input        document-malformed of heldDocument, then checkCmsInput; a held state without cms is refused there.
+//   2a. returned signature   the optional third argument comes from the accepted reply, outside the held state. If given, even as undefined, it must be
+//                   canonical standard base64 text of at least one octet, or the result is returned-signature-malformed.
 //   3. limit        at most LIMIT characters, tested before the text is decoded.
 //   4. type         a ContentInfo SEQUENCE { contentType, content [0] } with id-signedData.
 //   5. form         SEQUENCE { version, digestAlgorithms SET OF, encapContentInfo SEQUENCE { eContentType, eContent [0] OCTET STRING OPTIONAL },
@@ -24,7 +26,8 @@ import {checkValidity} from './validity.mjs';
 //                   that. Other algorithms are read for their form only.
 //   10. content type and 11. content   those of cms. An absent eContent is not refused, and the result says detached.
 //   12. certificate   the selected one is among the certificates when there are any, octet for octet.
-//   13. signer      checkSignerInfo, which reads lengths of at most two octets.
+//   13. signer      checkSignerInfo, which reads lengths of at most two octets and compares the returned signature after verification when given.
+// A consistent result has returnedSignature from checkSignerInfo, compared when the argument was given and not-compared when it was left out.
 const LIMIT = 22369624, WIDE = 3, SIGNED_DATA = '1.2.840.113549.1.7.2', DATA = '1.2.840.113549.1.7.1';
 const need = (condition, why) => {if (!condition) throw new Malformed(why);};
 const body = (der, node) => der.subarray(node.start, node.end), whole = (der, node) => der.subarray(node.off, node.end);
@@ -132,13 +135,14 @@ function signerVersion(der) {
   }
 }
 
-export function checkSignedData(held, signedData) {
+export function checkSignedData(held, signedData, ...returned) {
   const validity = checkValidity(held.request, held.response, held.now, held.settings);
   if (validity.result !== 'valid') return {result: validity.result};
   const {cms} = held, document = heldDocument(held);
   if (document === null) return {result: 'document-malformed'};
   const input = checkCmsInput(document, cms, validity.algo);
   if (input.result !== 'cms-consistent') return input;
+  if (returned.length && readReturnedSignature(returned[0]) === null) return {result: 'returned-signature-malformed'};
   if (typeof signedData === 'string' && signedData.length > LIMIT) return {result: 'signed-data-over-limit'};
   const data = readSignedData(signedData, Buffer.from(held.response.cert.certificates[0], 'base64'));
   if (data === null) return {result: 'signed-data-malformed'};
@@ -154,7 +158,7 @@ export function checkSignedData(held, signedData) {
   if (data.contentType !== cms.contentType) return {result: 'signed-data-content-type-mismatch'};
   if (data.content !== null && !data.content.equals(Buffer.from(cms.content, 'base64'))) return {result: 'signed-data-content-mismatch'};
   if (data.certificate === false) return {result: 'signed-data-certificate-missing'};
-  const signer = checkSignerInfo(held, signerInfo.toString('base64'));
+  const signer = checkSignerInfo(held, signerInfo.toString('base64'), ...returned);
   if (signer.result !== 'signer-info-consistent') return signer;
-  return {result: 'signed-data-consistent', content: data.content === null ? 'detached' : 'present', certificate: data.certificate === null ? 'absent' : 'present'};
+  return {result: 'signed-data-consistent', content: data.content === null ? 'detached' : 'present', certificate: data.certificate === null ? 'absent' : 'present', returnedSignature: signer.returnedSignature};
 }

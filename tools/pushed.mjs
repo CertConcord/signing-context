@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readLifetime} from './authorization.mjs';
-import {checkOAuthAuthorizationRequest, pairsOf, readOAuthRequest, unread} from './oauthrequest.mjs';
+import {checkOAuthAuthorizationRequest, pairsOf, readSentRequest, unread} from './oauthrequest.mjs';
 import {isObject} from './serviceinfo.mjs';
 import {httpStatus} from './signresult.mjs';
 
@@ -48,7 +48,7 @@ export function checkPushedRequest(response, signRequest, parameters) {
 export function readPushedReply(held, reply) {
   if (!isObject(held) || !pairsOf(held.parameters, pushedUnread)) return {result: 'request-malformed'};
   if (repeatsAuthentication(held.parameters)) return {result: 'oauth-request-invalid'};
-  const request = readOAuthRequest(authorizationParameters(held.parameters));
+  const request = readSentRequest(authorizationParameters(held.parameters));
   if (request.fault) return {result: request.fault};
   if (!Number.isSafeInteger(held.sentAt) || held.sentAt < 0) return {result: 'time-unavailable'};
   if (reply === null) return {result: 'response-lost'};

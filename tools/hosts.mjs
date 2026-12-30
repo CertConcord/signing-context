@@ -197,6 +197,20 @@ function runAmendedBoundary(vector, base) {
   assert.equal(invocations, vector.invocations, `${vector.id} invocation count`);
 }
 
+// The status input of section 6.1 as the client receives it, before a credential is selected: {ceremony, allowCredentials, statusByCredential} with the
+// credential IDs as texts, and generateKey or signByCredential when the request also has one. The rules, in this order: the ceremony is an authentication;
+// neither other input is there; the list is not empty and names each credential once, the map is an object; the map has one entry for each credential of the
+// list and no other. The IDs are compared as texts, and the values of the map are not read.
+export function checkStatusInputs(request) {
+  if (request?.ceremony !== 'authentication') return 'status-inputs-ceremony';
+  if (request.generateKey !== undefined || request.signByCredential !== undefined) return 'status-inputs-combined';
+  const {allowCredentials: listed, statusByCredential: map} = request;
+  if (!Array.isArray(listed) || listed.length === 0 || !Array.from(listed).every(id => typeof id === 'string' && id.length > 0) ||
+      new Set(listed).size !== listed.length || typeof map !== 'object' || map === null || Array.isArray(map)) return 'status-inputs-invalid';
+  const named = new Set(Object.keys(map));
+  return named.size === listed.length && listed.every(id => named.has(id)) ? 'status-inputs-accepted' : 'status-inputs-credential-mismatch';
+}
+
 // RP-side operation state for a stateless authenticator: each challenge is one operation.
 function runCeremony(vector) {
   const ops = new Map();

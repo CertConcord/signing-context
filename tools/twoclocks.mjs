@@ -8,7 +8,7 @@ import {sameInput, trustedClock} from './origin.mjs';
 // An answer is the authenticator extension output: {-1: value} for an error, and {6: sig, 9: op} for a signature of a bound operation.
 export const opUnknown = 9, opCollision = 10, retryLater = 11;
 const longest = 0xffff;
-const head = n => n < 24 ? [0x40 + n] : n < 256 ? [0x58, n] : [0x59, n >> 8, n & 0xff];
+const head = n => n < 24 ? [0x40 + n] : n < 256 ? [0x58, n] : n <= longest ? [0x59, n >> 8, n & 0xff] : [0x5a, n >>> 24, n >>> 16 & 0xff, n >>> 8 & 0xff, n & 0xff];
 const byteString = bytes => [Buffer.from(head(bytes.length)), bytes];
 export const errorAnswer = value => Buffer.from([0xa1, 0x20, value]);
 export const signatureAnswer = (sig, op) => Buffer.concat([Buffer.from([0xa2, 0x06]), ...byteString(sig), Buffer.from([0x09]), ...byteString(op)]);
@@ -53,13 +53,13 @@ export class Authenticator {
     const record = {request: structuredClone(request), sig: null, expiresAt};
     this.records.set(this.name(op, request), record);
     this.keyUses++;
-    let made;
-    try {made = this.key(request);} catch {return null;}
+    let made = null;
+    try {made = this.key(request);} catch {}
+    // The call took time: the deadline may be reached, or the time may be gone. The value 11 says that this request did not use the key, so it is no answer here.
+    if (this.clock.latest >= expiresAt) return errorAnswer(opUnknown);
     // Only a nonempty Buffer is a signature.
     if (!Buffer.isBuffer(made) || made.length === 0) return null;
     const sig = Buffer.from(made);
-    // The call took time: the deadline may be reached, or the time may be gone. The value 11 says that this request did not use the key, so it is no answer here.
-    if (this.clock.latest >= expiresAt) return errorAnswer(opUnknown);
     record.sig = sig;
     return this.clock.available ? signatureAnswer(sig, op) : null;
   }

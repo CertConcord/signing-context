@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createPrivateKey, createPublicKey} from 'node:crypto';
 import {parameterSets} from './mu.mjs';
 import {Malformed, tlv, certifiedKey} from './certkey.mjs';
-import {attributes} from './der.mjs';
+import {attributes, dotted} from './der.mjs';
 
 // The service binds an imported ML-DSA private key to a credential only when it is the certified key of the
 // credential's certificate. The checks run in this order:
@@ -46,6 +46,7 @@ function parse(der) {
   need((v === 1) === (publicKey !== null), 'version and publicKey');
   const [oid, ...params] = kids(der, alg);
   need(oid?.tag === 0x06 && params.length <= 1, 'algorithm');
+  dotted(der.subarray(oid.start, oid.end));
   return {oidDer: bytes(der, oid).toString('hex'), parametersPresent: params.length === 1, privateKey: bytes(der, priv),
     publicKey: publicKey && bytes(der, publicKey)};
 }
